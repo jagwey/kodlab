@@ -1,4 +1,4 @@
-name: KodLab Release (Fedora RPM + Windows EXE + Android APK)
+name: Lunax Note Release (Fedora RPM + Windows EXE + Android APK)
 
 on:
   push:
@@ -66,17 +66,17 @@ jobs:
       - name: Verify Windows executable
         shell: pwsh
         run: |
-          if (-not (Test-Path "dist/KodLab-Windows-x64.exe")) {
-            Write-Error "dist/KodLab-Windows-x64.exe bulunamadı!"
+          if (-not (Test-Path "dist/LunaxNote-Windows-x64.exe")) {
+            Write-Error "dist/LunaxNote-Windows-x64.exe bulunamadı!"
             exit 1
           }
-          Get-Item "dist/KodLab-Windows-x64.exe" | Format-List Name, Length, LastWriteTime
+          Get-Item "dist/LunaxNote-Windows-x64.exe" | Format-List Name, Length, LastWriteTime
 
       - name: Upload Windows EXE artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-exe
-          path: dist/KodLab-Windows-x64.exe
+          path: dist/LunaxNote-Windows-x64.exe
           if-no-files-found: error
 
   android-apk:
@@ -132,17 +132,17 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Stage APK to dist/KodLab-Android.apk
+      - name: Stage APK to dist/LunaxNote-Android.apk
         run: |
           mkdir -p dist
-          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk dist/KodLab-Android.apk
-          ls -lh dist/KodLab-Android.apk
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk dist/LunaxNote-Android.apk
+          ls -lh dist/LunaxNote-Android.apk
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: dist/KodLab-Android.apk
+          path: dist/LunaxNote-Android.apk
           if-no-files-found: error
 
   release:
@@ -166,7 +166,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && (inputs.tag || 'v3.0.0') || github.ref_name }}
-          name: KodLab ${{ github.event_name == 'workflow_dispatch' && (inputs.tag || 'v3.0.0') || github.ref_name }}
+          name: Lunax Note ${{ github.event_name == 'workflow_dispatch' && (inputs.tag || 'v3.0.0') || github.ref_name }}
           files: release-assets/*
           generate_release_notes: true
           fail_on_unmatched_files: true

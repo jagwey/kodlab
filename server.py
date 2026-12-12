@@ -33,7 +33,7 @@ import notebooks  # noqa: E402
 import providers  # noqa: E402
 import runner  # noqa: E402
 
-APP_NAME = "KodLab"
+APP_NAME = "Lunax Note"
 APP_VERSION = "3.0.0"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -424,7 +424,7 @@ class ApiError(Exception):
 
 
 class KodLabHandler(BaseHTTPRequestHandler):
-    server_version = f"KodLab/{APP_VERSION}"
+    server_version = f"LunaxNote/{APP_VERSION}"
     protocol_version = "HTTP/1.1"
 
     # ---- plumbing
@@ -1050,7 +1050,7 @@ def ensure_dirs_and_seed() -> None:
         import seed_exam_packs
         packs = seed_exam_packs.build_packs()
     except Exception as exc:  # noqa: BLE001 - a broken seed file must not stop the server
-        print(f"[KodLab] Yerleşik paketler okunamadı: {exc}", flush=True)
+        print(f"[Lunax Note] Yerleşik paketler okunamadı: {exc}", flush=True)
         return
     # Prefer BUILTIN_PACKS_DIR when BASE_DIR is writable (dev checkout), else USER_PACKS_DIR (RPM install).
     seed_dir = BUILTIN_PACKS_DIR if (
@@ -1067,7 +1067,7 @@ def ensure_dirs_and_seed() -> None:
         _atomic_write_json(target, pack)
         created += 1
     if created:
-        print(f"[KodLab] {created} yerleşik paket oluşturuldu.", flush=True)
+        print(f"[Lunax Note] {created} yerleşik paket oluşturuldu.", flush=True)
 
 
 class KodLabServer(ThreadingHTTPServer):
@@ -1085,12 +1085,12 @@ def bind_server(port: int, strict: bool, host: str = HOST) -> KodLabServer:
             if exc.errno not in (errno.EADDRINUSE, errno.EACCES):
                 raise
             last_exc = exc
-            print(f"[KodLab] Port {port + offset} meşgul.", flush=True)
-    raise SystemExit(f"[KodLab] Boş port bulunamadı ({port}-{port + attempts - 1}): {last_exc}")
+            print(f"[Lunax Note] Port {port + offset} meşgul.", flush=True)
+    raise SystemExit(f"[Lunax Note] Boş port bulunamadı ({port}-{port + attempts - 1}): {last_exc}")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="KodLab yerel sunucusu")
+    parser = argparse.ArgumentParser(description="Lunax Note yerel sunucusu")
     env_port = os.environ.get("KODLAB_PORT")
     env_host = (os.environ.get("KODLAB_HOST") or "").strip() or HOST
     parser.add_argument("--host", default=env_host, help=f"Dinlenecek adres (varsayılan: {HOST})")
@@ -1104,16 +1104,16 @@ def main() -> int:
     httpd = bind_server(args.port, args.strict_port, host=host)
     port = httpd.server_address[1]
     if host == "0.0.0.0":
-        print(f"[KodLab] Yerel: http://127.0.0.1:{port}", flush=True)
+        print(f"[Lunax Note] Yerel: http://127.0.0.1:{port}", flush=True)
         for ip in get_lan_ipv4_addresses():
-            print(f"[KodLab] LAN:   http://{ip}:{port}", flush=True)
-        print("[KodLab] Tüm ağ arayüzlerinde dinleniyor (Ctrl+C ile durdur).", flush=True)
+            print(f"[Lunax Note] LAN:   http://{ip}:{port}", flush=True)
+        print("[Lunax Note] Tüm ağ arayüzlerinde dinleniyor (Ctrl+C ile durdur).", flush=True)
     else:
-        print(f"[KodLab] http://{host}:{port} adresinde çalışıyor (Ctrl+C ile durdur).", flush=True)
+        print(f"[Lunax Note] http://{host}:{port} adresinde çalışıyor (Ctrl+C ile durdur).", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\n[KodLab] Kapatılıyor.", flush=True)
+        print("\n[Lunax Note] Kapatılıyor.", flush=True)
     finally:
         httpd.server_close()
     return 0

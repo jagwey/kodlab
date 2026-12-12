@@ -1,8 +1,8 @@
 {
-  "name": "kodlab-mobile",
+  "name": "lunax-note-mobile",
   "version": "3.0.0",
   "private": true,
-  "description": "KodLab Red Moon — çevrimdışı quiz, flashcard ve AI üretim mobil eşlikçisi",
+  "description": "Lunax Note Red Moon — çevrimdışı quiz, flashcard ve AI üretim mobil eşlikçisi",
   "license": "MIT",
   "scripts": {
     "cap:add": "cap add android",

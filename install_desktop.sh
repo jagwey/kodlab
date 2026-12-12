@@ -5,13 +5,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 ICON_SRC="$SCRIPT_DIR/static/icon.svg"
 ICON_DIR="$HOME/.local/share/icons/hicolor/scalable/apps"
-ICON_DST="$ICON_DIR/kodlab.svg"
+ICON_DST="$ICON_DIR/lunax-note.svg"
 
 SYSTEMD_USER_DIR="$HOME/.config/systemd/user"
 SERVICE_FILE="$SYSTEMD_USER_DIR/kodlab.service"
 
 APPS_DIR="$HOME/.local/share/applications"
-DESKTOP_FILE="$APPS_DIR/kodlab.desktop"
+DESKTOP_FILE="$APPS_DIR/lunax-note.desktop"
 
 DESKTOP_APP="$SCRIPT_DIR/kodlab_desktop.py"
 
@@ -75,7 +75,7 @@ SERVICE_PATH="$(build_service_path)"
 mkdir -p "$SYSTEMD_USER_DIR"
 cat > "$SERVICE_FILE" <<EOF
 [Unit]
-Description=KodLab - Yerel Python Sınav IDE & AI Test Üretici
+Description=Lunax Note - Yerel AI Çalışma Defteri, Test Stüdyosu & Python IDE
 After=network.target
 
 [Service]
@@ -103,22 +103,25 @@ else
   echo "Uyarı: 'systemctl' bulunamadı; servis dosyası yazıldı ancak otomatik başlatılamadı." >&2
 fi
 
+# Remove legacy kodlab.desktop if present so app menu stays clean
+rm -f "$APPS_DIR/kodlab.desktop"
+
 # 3. Masaüstü başlatıcısını (.desktop) yaz
 mkdir -p "$APPS_DIR"
 cat > "$DESKTOP_FILE" <<EOF
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=KodLab
-GenericName=Python Sınav IDE & AI Test Stüdyosu
-Comment=Yerel AI Destekli Test Stüdyosu ve Python Sınav IDE
-Icon=kodlab
+Name=Lunax Note
+GenericName=AI Çalışma Defteri & Sınav Stüdyosu
+Comment=Yerel AI Çalışma Defteri, Test Stüdyosu ve Python Sınav IDE
+Icon=lunax-note
 Categories=Development;Education;IDE;
-Keywords=python;exam;quiz;ide;ai;kodlab;
+Keywords=python;notebook;quiz;ide;ai;lunax;note;
 Exec=/usr/bin/python3 "$DESKTOP_APP"
 Terminal=false
 StartupNotify=true
-StartupWMClass=io.github.jagwey.KodLab
+StartupWMClass=io.github.jagwey.LunaxNote
 EOF
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -126,4 +129,4 @@ if command -v update-desktop-database >/dev/null 2>&1; then
 fi
 echo "[3/3] Masaüstü kısayolu oluşturuldu: $DESKTOP_FILE"
 echo ""
-echo "Kurulum tamamlandı. Uygulama menüsünden 'KodLab' aratarak yerel masaüstü penceresini açabilir veya http://127.0.0.1:8765 adresine bağlanabilirsiniz."
+echo "Kurulum tamamlandı. Uygulama menüsünden 'Lunax Note' aratarak yerel masaüstü penceresini açabilir veya http://127.0.0.1:8765 adresine bağlanabilirsiniz."

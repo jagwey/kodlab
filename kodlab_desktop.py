@@ -20,9 +20,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 APP_DIR = Path(__file__).resolve().parent
-APP_ID = "io.github.jagwey.KodLab"
-APP_TITLE = "KodLab · Red Moon"
-ICON_NAME = "kodlab"
+APP_ID = "io.github.jagwey.LunaxNote"
+APP_TITLE = "Lunax Note · Red Moon"
+ICON_NAME = "lunax-note"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 HEALTH_TIMEOUT_SECONDS = 8.0
@@ -130,7 +130,7 @@ class ServerProcessManager:
 
         server_script = APP_DIR / "server.py"
         if not server_script.is_file():
-            raise FileNotFoundError(f"KodLab sunucusu bulunamadı: {server_script}")
+            raise FileNotFoundError(f"Lunax Note sunucusu bulunamadı: {server_script}")
 
         self.port = pick_free_port(self.preferred_port)
         self.url = f"http://{HOST}:{self.port}"
@@ -152,14 +152,14 @@ class ServerProcessManager:
             if self.process.poll() is not None:
                 code = self.process.returncode
                 self.process = None
-                raise RuntimeError(f"KodLab sunucusu beklenmedik şekilde sonlandı (kod: {code}).")
+                raise RuntimeError(f"Lunax Note sunucusu beklenmedik şekilde sonlandı (kod: {code}).")
             if is_server_healthy(self.port, timeout=0.4):
                 return self.url
             time.sleep(0.15)
 
         self.stop()
         raise RuntimeError(
-            f"KodLab sunucusu {HEALTH_TIMEOUT_SECONDS:.0f} saniye içinde yanıt vermedi ({self.url})."
+            f"Lunax Note sunucusu {HEALTH_TIMEOUT_SECONDS:.0f} saniye içinde yanıt vermedi ({self.url})."
         )
 
     def stop(self) -> None:
@@ -201,14 +201,14 @@ def _open_url_externally(url: str) -> bool:
 
 
 def _run_browser_fallback(url: str, server_mgr: ServerProcessManager, reason: str) -> int:
-    print(f"[KodLab] Yerel GTK4/WebKit6 penceresi açılamadı ({reason}); tarayıcıya yönlendiriliyor.", file=sys.stderr)
+    print(f"[Lunax Note] Yerel GTK4/WebKit6 penceresi açılamadı ({reason}); tarayıcıya yönlendiriliyor.", file=sys.stderr)
     if not _open_url_externally(url):
-        print(f"[KodLab] Tarayıcınızda açın: {url}", flush=True)
+        print(f"[Lunax Note] Tarayıcınızda açın: {url}", flush=True)
 
     if server_mgr.process is None:
         return 0
 
-    print(f"[KodLab] Yerel sunucu çalışıyor ({url}). Çıkmak için Ctrl+C.", flush=True)
+    print(f"[Lunax Note] Yerel sunucu çalışıyor ({url}). Çıkmak için Ctrl+C.", flush=True)
     try:
         return server_mgr.process.wait()
     except KeyboardInterrupt:
@@ -432,7 +432,7 @@ def _run_gtk_app(url: str, server_mgr: ServerProcessManager) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="KodLab yerel masaüstü uygulaması")
+    parser = argparse.ArgumentParser(description="Lunax Note yerel masaüstü uygulaması")
     env_port = os.environ.get("KODLAB_PORT")
     default_port = int(env_port) if env_port and env_port.isdigit() else DEFAULT_PORT
     parser.add_argument(
@@ -455,7 +455,7 @@ def main() -> int:
     try:
         url = server_mgr.ensure_running()
     except Exception as exc:  # noqa: BLE001
-        print(f"[KodLab] Başlatma hatası: {exc}", file=sys.stderr)
+        print(f"[Lunax Note] Başlatma hatası: {exc}", file=sys.stderr)
         return 1
 
     try:

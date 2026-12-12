@@ -51,7 +51,7 @@ exe = EXE(  # noqa: F821
     a.binaries,
     a.datas,
     [],
-    name="KodLab-Windows-x64",
+    name="LunaxNote-Windows-x64",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

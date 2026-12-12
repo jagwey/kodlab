@@ -21,7 +21,7 @@ APP_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
 USER_DIR = Path(
     os.environ.setdefault(
         "KODLAB_USER_DIR",
-        str(Path(os.environ.get("APPDATA") or Path.home()) / "KodLab"),
+        str(Path(os.environ.get("APPDATA") or Path.home()) / "LunaxNote"),
     )
 )
 os.environ.setdefault("KODLAB_CREDENTIALS_FILE", str(USER_DIR / "credentials.json"))
@@ -31,7 +31,7 @@ if str(APP_DIR) not in sys.path:
 
 import server  # noqa: E402
 
-WINDOW_TITLE = "KodLab · Red Moon"
+WINDOW_TITLE = "Lunax Note · Red Moon"
 DEFAULT_PORT = 8765
 HOST = "127.0.0.1"
 
@@ -39,7 +39,7 @@ HOST = "127.0.0.1"
 def _log(msg: str) -> None:
     # --windowed derlemede stdout yok; print sessizce başarısız olmasın.
     try:
-        print(f"[KodLab] {msg}", flush=True)
+        print(f"[Lunax Note] {msg}", flush=True)
     except Exception:  # noqa: BLE001
         pass
 

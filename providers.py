@@ -56,7 +56,7 @@ GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model
 ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2023-06-01"
 CLAUDE_API_MAX_TOKENS = 8192
-HTTP_USER_AGENT = "KodLab/3.0"
+HTTP_USER_AGENT = "LunaxNote/3.0"
 MAX_SOURCE_CHARS = 28000
 GEN_TIMEOUT = 120.0
 COACH_TIMEOUT = 60.0
@@ -170,7 +170,7 @@ def _auth_status(pid: str) -> tuple[bool, str]:
         if os.environ.get("ANTHROPIC_API_KEY"):
             return True, "ANTHROPIC_API_KEY ortam değişkeni tanımlı."
         if credentials.get_saved("anthropic_api_key"):
-            return True, "KodLab'a kayıtlı Anthropic API anahtarı kullanılacak."
+            return True, "Lunax Note'a kayıtlı Anthropic API anahtarı kullanılacak."
         return False, "Oturum yok. Terminalde `claude` çalıştırıp giriş yap."
     if pid == "gemini":
         for f in ("oauth_creds.json", "google_accounts.json"):
@@ -179,7 +179,7 @@ def _auth_status(pid: str) -> tuple[bool, str]:
         if os.environ.get("GEMINI_API_KEY"):
             return True, "GEMINI_API_KEY ortam değişkeni tanımlı."
         if credentials.get_saved("gemini_api_key"):
-            return True, "KodLab'a kayıtlı Gemini API anahtarı kullanılacak."
+            return True, "Lunax Note'a kayıtlı Gemini API anahtarı kullanılacak."
         return False, "Oturum yok. Terminalde `gemini` çalıştırıp Google hesabınla giriş yap."
     if pid == "codex":
         if _nonempty_file(HOME / ".codex/auth.json"):
@@ -187,13 +187,13 @@ def _auth_status(pid: str) -> tuple[bool, str]:
         if os.environ.get("OPENAI_API_KEY"):
             return True, "OPENAI_API_KEY ortam değişkeni tanımlı."
         if credentials.get_saved("openai_api_key"):
-            return True, "KodLab'a kayıtlı OpenAI API anahtarı kullanılacak."
+            return True, "Lunax Note'a kayıtlı OpenAI API anahtarı kullanılacak."
         return False, "Oturum yok. Terminalde `codex login` çalıştır."
     if pid in API_PROVIDERS:
         field = API_KEY_FIELDS[pid]
         key = credentials.get_raw_secret(field)
         if key:
-            src = "KodLab'a kayıtlı" if credentials.get_saved(field) else "ortam değişkenindeki"
+            src = "Lunax Note'a kayıtlı" if credentials.get_saved(field) else "ortam değişkenindeki"
             return True, f"{src} API anahtarı kullanılacak ({credentials.mask_secret(key)}, model: {DEFAULT_API_MODELS[pid]})."
         if pid == "gemini_api":
             return False, "API anahtarı yok. aistudio.google.com/apikey adresinden ücretsiz anahtar alıp Ayarlar > Anahtarlar'a ekle."
@@ -1155,7 +1155,7 @@ def _build_mcq_coach_prompt(q: dict[str, Any], mode: str, selected_index: Any) -
     opts_text = "\n".join(f"{OPTION_LABELS[i]}) {o}" for i, o in enumerate(options)) or "(şık yok)"
     snippet = q.get("code_snippet")
     snippet_block = f"\nKod:\n```\n{snippet}\n```\n" if isinstance(snippet, str) and snippet.strip() else ""
-    header = f"""Sen KodLab'da sınava hazırlanan bir öğrenciye koçluk yapan sabırlı bir hocasın.
+    header = f"""Sen Lunax Note'ta sınava hazırlanan bir öğrenciye koçluk yapan sabırlı bir hocasın.
 Yanıtı Türkçe, kısa ve net yaz. Markdown kullanabilirsin.
 """
     question_block = f"""SORU: {q.get('title', '')}
@@ -1214,7 +1214,7 @@ def ask_ai_coach(provider_id: str, question: dict[str, Any], code: str, mode: st
             return {"ok": False, "error": "explain_mcq modu yalnız çoktan seçmeli sorular için.", "mode": mode}
         tests_preview = "\n".join(f"- {t.get('name')}: {t.get('code')}" for t in (q.get("tests") or [])[:8]
                                   if isinstance(t, dict))
-        prompt = f"""Sen KodLab'da Python sınavına hazırlanan bir öğrenciye koçluk yapan sabırlı bir hocasın.
+        prompt = f"""Sen Lunax Note'ta Python sınavına hazırlanan bir öğrenciye koçluk yapan sabırlı bir hocasın.
 Yanıtı Türkçe, kısa ve net yaz. Markdown kullanabilirsin.
 
 GÖREV: {COACH_MODES[mode]}

@@ -1,6 +1,6 @@
 {
-  "appId": "com.jagwey.kodlab",
-  "appName": "KodLab",
+  "appId": "com.jagwey.lunaxnote",
+  "appName": "Lunax Note",
   "webDir": "www",
   "android": {
     "allowMixedContent": true

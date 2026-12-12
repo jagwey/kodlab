@@ -1,4 +1,4 @@
-/* KodLab Mobile · Red Moon — çevrimdışı quiz/flashcard + AI üretim + PC bağlantısı.
+/* Lunax Note Mobile · Red Moon — çevrimdışı quiz/flashcard + AI üretim + PC bağlantısı.
  * Harici bağımlılık yok. Tüm kullanıcı/AI metni textContent ile basılır (HTML enjeksiyonu yok). */
 "use strict";
 
@@ -655,7 +655,7 @@
     setStatus(st, "Bağlanılıyor…");
     pcGet("/api/health").then(function (j) {
       if (!j.ok) throw new Error("Sağlık kontrolü başarısız.");
-      setStatus(st, "Bağlandı: " + (j.app || "KodLab") + " v" + (j.version || "?"), "ok");
+      setStatus(st, "Bağlandı: " + (j.app || "Lunax Note") + " v" + (j.version || "?"), "ok");
     }).catch(function (e) {
       setStatus(st, e.message + " — Aynı Wi-Fi'da mısınız, PC sunucusu ağa açık mı, güvenlik duvarı 8765'e izin veriyor mu?", "err");
     });
@@ -731,7 +731,7 @@
           h("span", { class: "chev", "aria-hidden": "true", text: "↗" })));
       });
     }).catch(function (e) {
-      if (e.status === 404) setStatus(st, "Bu PC sürümünde not defteri API'si yok. KodLab'ı v3'e güncelle.", "err");
+      if (e.status === 404) setStatus(st, "Bu PC sürümünde not defteri API'si yok. Lunax Note'u v3'e güncelle.", "err");
       else setStatus(st, e.message, "err");
     });
   }

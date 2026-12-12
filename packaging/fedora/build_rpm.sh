@@ -22,8 +22,8 @@ VERSION="$(awk '/^Version:[[:space:]]*/ { print $2; exit }' "$SPEC_FILE")"
 VERSION="${VERSION:-3.0.0}"
 
 STAGE_ROOT="$TOPDIR/stage"
-STAGE_DIR="$STAGE_ROOT/kodlab-${VERSION}"
-TARBALL="$TOPDIR/SOURCES/kodlab-${VERSION}.tar.gz"
+STAGE_DIR="$STAGE_ROOT/lunax-note-${VERSION}"
+TARBALL="$TOPDIR/SOURCES/lunax-note-${VERSION}.tar.gz"
 
 echo "[1/4] RPM derleme dizini hazırlanıyor: $TOPDIR (v${VERSION})"
 rm -rf "$TOPDIR"
@@ -70,14 +70,14 @@ find "$STAGE_DIR" -type d -name "__pycache__" -prune -exec rm -rf {} +
 find "$STAGE_DIR" -type f \( -name "*.pyc" -o -name "*.pyo" \) -delete
 rm -rf "$STAGE_DIR/data" "$STAGE_DIR/mobile" "$STAGE_DIR/.git" "$STAGE_DIR"/packs/custom_*
 
-tar -C "$STAGE_ROOT" -czf "$TARBALL" "kodlab-${VERSION}"
+tar -C "$STAGE_ROOT" -czf "$TARBALL" "lunax-note-${VERSION}"
 rm -rf "$STAGE_ROOT"
 
 echo "[3/4] rpmbuild çalıştırılıyor..."
 rpmbuild --define "_topdir $TOPDIR" -bb "$SPEC_FILE"
 
 shopt -s nullglob
-BUILT_RPMS=("$TOPDIR"/RPMS/noarch/kodlab-"${VERSION}"-*.noarch.rpm)
+BUILT_RPMS=("$TOPDIR"/RPMS/noarch/lunax-note-"${VERSION}"-*.noarch.rpm)
 shopt -u nullglob
 if [[ ${#BUILT_RPMS[@]} -eq 0 ]]; then
   echo "Hata: Üretilen .noarch.rpm paketi bulunamadı: $TOPDIR/RPMS/noarch/" >&2

@@ -1,10 +1,10 @@
-# KodLab
+# Lunax Note
 
-**Yerel, sıfır API anahtarlı Red Moon Test Stüdyosu, NotebookLM Çalışma Defteri & Çok Platformlu Sınav Uygulaması (Fedora `.rpm` · Windows `.exe` · Android `.apk`).**
+**Yerel, sıfır API anahtarlı Red Moon Çalışma Defteri, Test Stüdyosu & Çok Platformlu Sınav Uygulaması (Fedora `.rpm` · Windows `.exe` · Android `.apk`).**
 
-KodLab; ders notlarınızı, PDF'lerinizi, web bağlantılarınızı ve Google NotebookLM içeriklerinizi tek çalışma alanında toplayan, bilgisayarınızda zaten açık olan CLI oturumlarınız (**Claude Code**, **Gemini CLI**, **OpenAI Codex**, **Google Antigravity**, **Özel CLI**) veya doğrudan **Gemini AI Studio / Anthropic Claude API anahtarlarınız** üzerinden **Çoktan Seçmeli**, **Kod Yazmalı**, **Karışık Sınav**, **Çalışma Rehberi** ve **Flashcard** üreten yerel öncelikli bir eğitim platformudur.
+Lunax Note; ders notlarınızı, PDF'lerinizi, web bağlantılarınızı ve Google NotebookLM içeriklerinizi tek çalışma alanında toplayan, bilgisayarınızda zaten açık olan CLI oturumlarınız (**Claude Code**, **Gemini CLI**, **OpenAI Codex**, **Google Antigravity**, **Özel CLI**) veya doğrudan **Gemini AI Studio / Anthropic Claude API anahtarlarınız** üzerinden **Çoktan Seçmeli**, **Kod Yazmalı**, **Karışık Sınav**, **Çalışma Rehberi** ve **Flashcard** üreten yerel öncelikli bir eğitim platformudur.
 
-![KodLab v3 Test Stüdyosu](docs/preview.png)
+![Lunax Note v3 Test Stüdyosu](docs/preview.png)
 
 ---
 
@@ -27,7 +27,7 @@ KodLab; ders notlarınızı, PDF'lerinizi, web bağlantılarınızı ve Google N
 - **Bu Defterden Test Üret:** Birikmiş kaynaklarından tek tıkla Çoktan Seçmeli, Kod Yazmalı veya Karışık sınav başlat.
 - **Google NotebookLM Enterprise API & İçe Aktarma:** `gcloud` OAuth / `GOOGLE_CLOUD_PROJECT` bağlantısı ile bulut defterlerini listele veya dışa aktarılan NotebookLM notlarını doğrudan içe aktar.
 
-![KodLab Çalışma Defterleri](docs/preview_notebooks.png)
+![Lunax Note Çalışma Defterleri](docs/preview_notebooks.png)
 
 ### 3. Çoklu AI Sağlayıcı & Güvenli Yerel Anahtar Deposu
 - **Yerel CLI'lar:** `claude`, `gemini`, `codex`, `agy` ve özel CLI komutu (`ollama` vb.). `Otomatik` mod bir sağlayıcı hata/kota verirse sıradakine geçer.
@@ -41,14 +41,14 @@ Hazır paketleri [GitHub Releases](https://github.com/jagwey/kodlab/releases) sa
 
 | Platform | Paket | Özellik |
 | --- | --- | --- |
-| **Fedora Linux** *(Öncelikli)* | `kodlab-3.0.0-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`kodlab`), masaüstü ikonu, `/usr/bin/kodlab-server` ve `systemd --user` servisi |
-| **Windows 10/11** | `KodLab-Windows-x64.exe` | Tek dosyalık taşınabilir uygulama (WebView2 yerel pencere + Python arka ucu) |
-| **Android** | `KodLab-Android.apk` | Çevrimdışı 12 soruluk Python Quiz + Flashcard, telefondan Gemini/Claude API ile test/kart üretimi ve aynı Wi-Fi'dan PC KodLab (`--lan`) bağlantısı |
+| **Fedora Linux** *(Öncelikli)* | `lunax-note-3.0.0-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`lunax-note`), masaüstü ikonu, `/usr/bin/lunax-note-server` ve `systemd --user` servisi |
+| **Windows 10/11** | `LunaxNote-Windows-x64.exe` | Tek dosyalık taşınabilir uygulama (WebView2 yerel pencere + Python arka ucu) |
+| **Android** | `LunaxNote-Android.apk` | Çevrimdışı 12 soruluk Python Quiz + Flashcard, telefondan Gemini/Claude API ile test/kart üretimi ve aynı Wi-Fi'dan PC Lunax Note (`--lan`) bağlantısı |
 
 ### Fedora `.rpm` Kurulumu (Önerilen)
 ```bash
-sudo dnf install ./kodlab-3.0.0-1.fc*.noarch.rpm
-kodlab
+sudo dnf install ./lunax-note-3.0.0-1.fc*.noarch.rpm
+lunax-note
 ```
 
 ### Kaynaktan Çalıştırma / Geliştirici Kurulumu
@@ -65,14 +65,14 @@ bash packaging/fedora/build_rpm.sh   # Yerel .noarch.rpm paketi üret (dist/ alt
 
 | Dosya / Dizin | Sorumluluk |
 | --- | --- |
-| `server.py` | Yerel/LAN HTTP API (`3.0.0`), salt okunur `/usr/share/kodlab` uyumu (`~/.local/share/kodlab`), CORS |
+| `server.py` | Yerel/LAN HTTP API (`3.0.0`), salt okunur `/usr/share/lunax-note` uyumu, CORS |
 | `providers.py` | Çoklu CLI (`claude`, `gemini`, `codex`, `agy`, özel) + HTTPS API (`gemini_api`, `claude_api`) + otomatik failover |
 | `credentials.py` | `0600` izinli yerel anahtar/GCP/OAuth deposu |
 | `notebooks.py` | NotebookLM tarzı çalışma defterleri, URL kazıyıcı, rehber/flashcard/sohbet + Google Discovery Engine API |
 | `runner.py` | İzole alt süreçte Python kod yürütücü ve Türkçe hata biçimlendirici |
 | `seed_exam_packs.py` | 40 yerleşik soruyu (12 MCQ + 28 Kod) doğrulayan tohum betiği |
 | `kodlab_desktop.py` | Fedora yerel GTK4 + Libadwaita + WebKit6 pencere kabuğu |
-| `packaging/fedora/` | `kodlab.spec` ve `build_rpm.sh` |
+| `packaging/fedora/` | `kodlab.spec` (`lunax-note`) ve `build_rpm.sh` |
 | `packaging/windows/` | PyInstaller + `pywebview` Windows `.exe` sarmalayıcısı |
 | `mobile/` | Capacitor hibrit Android `.apk` projesi (çevrimdışı quiz/flashcard + mobil AI + PC Wi-Fi eşleştirme) |
 | `PROGRESS.md` | Sürüm geçmişi ve v4+ vizyon yol haritası |

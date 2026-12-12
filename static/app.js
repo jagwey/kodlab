@@ -1,5 +1,5 @@
 /* =====================================================================
-   KodLab · Red Moon IDE — frontend
+   Lunax Note · Red Moon — frontend
    Vanilla ES2020, no dependencies, works fully offline.
    ===================================================================== */
 (() => {
@@ -205,7 +205,7 @@
   const D = {};
   for (const id of DOM_IDS) {
     D[id] = $(id);
-    if (!D[id]) console.warn(`[KodLab] #${id} bulunamadı`);
+    if (!D[id]) console.warn(`[Lunax Note] #${id} bulunamadı`);
   }
 
   /* ------------------------------------------------------------------ *
@@ -298,7 +298,7 @@
       res = await fetch(path, init);
     } catch (err) {
       if (err && err.name === 'AbortError') return { ok: false, aborted: true, error: 'İptal edildi.' };
-      return { ok: false, network: true, error: 'Sunucuya ulaşılamadı. KodLab sunucusu çalışıyor mu?' };
+      return { ok: false, network: true, error: 'Sunucuya ulaşılamadı. Lunax Note sunucusu çalışıyor mu?' };
     }
     let data = null;
     try {
@@ -4465,7 +4465,7 @@
     if (r.ok) {
       D.appVersion.textContent = r.version ? `v${r.version}` : '';
     } else {
-      toast('error', 'Sunucu yanıt vermiyor', r.error || 'KodLab sunucusunu başlatıp sayfayı yenile.', { timeout: 0 });
+      toast('error', 'Sunucu yanıt vermiyor', r.error || 'Lunax Note sunucusunu başlatıp sayfayı yenile.', { timeout: 0 });
     }
   }
 

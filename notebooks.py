@@ -28,7 +28,7 @@ from typing import Any, Callable
 import credentials
 import providers
 
-HTTP_USER_AGENT = "KodLab/3.0"
+HTTP_USER_AGENT = "LunaxNote/3.0"
 MAX_URL_BYTES = 2 * 1024 * 1024
 URL_TIMEOUT = 15.0
 CLOUD_TIMEOUT = 12.0
@@ -579,7 +579,7 @@ def generate_study_guide(
         title = str(nb.get("title") or "Çalışma Defteri")
         context = _combine_sources(nb)
 
-    prompt = f"""Sen KodLab'da bir öğrenci için NotebookLM tarzı çalışma kılavuzu hazırlayan uzman bir eğitmensin.
+    prompt = f"""Sen Lunax Note'ta bir öğrenci için NotebookLM tarzı çalışma kılavuzu hazırlayan uzman bir eğitmensin.
 Yalnızca aşağıda verilen defter kaynaklarına dayanarak doğal, sade ve akıcı Türkçe ile düzenli bir Markdown çalışma kılavuzu hazırla.
 Kaynaklarda olmayan bilgileri uydurma.
 
@@ -663,7 +663,7 @@ def generate_flashcards(
             }
         ]
     }
-    prompt = f"""Sen KodLab'da sınav hazırlığı için bilgi kartı (flashcard) üreten bir eğitmensin.
+    prompt = f"""Sen Lunax Note'ta sınav hazırlığı için bilgi kartı (flashcard) üreten bir eğitmensin.
 Yalnızca aşağıdaki defter kaynaklarına dayanarak tam olarak {card_count} adet bilgi kartı üret.
 
 Defter Başlığı: {title}
@@ -789,7 +789,7 @@ def chat_with_notebook(
         history_lines.append(f"{role_label}: {str(m.get('text') or '').strip()}")
     history_block = ("\nÖNCEKİ SOHBET:\n" + "\n".join(history_lines) + "\n") if history_lines else ""
 
-    prompt = f"""Sen KodLab'ın NotebookLM tarzı kaynak tabanlı çalışma asistanısın.
+    prompt = f"""Sen Lunax Note'un NotebookLM tarzı kaynak tabanlı çalışma asistanısın.
 Defter Başlığı: {title}
 
 KURALLAR:
