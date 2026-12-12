@@ -4,7 +4,7 @@
 
 (function () {
   // ---------------------------------------------------------------- sabitler
-  var VERSION = "3.1.0";
+  var VERSION = "3.1.1";
   var GEMINI_MODEL = "gemini-2.5-flash";
   var CLAUDE_MODEL = "claude-sonnet-4-6";
   var MAX_NOTES = 30000;
@@ -12,6 +12,7 @@
   var LS = {
     keys: "kodlab.keys",
     pcUrl: "kodlab.pcUrl",
+    pcToken: "kodlab.pcToken",
     quizzes: "kodlab.quizzes",
     decks: "kodlab.decks",
     mastered: "kodlab.mastered",
@@ -604,6 +605,20 @@
     $("keyGemini").value = str(k.gemini);
     $("keyClaude").value = str(k.claude);
     $("pcUrl").value = str(load(LS.pcUrl, ""));
+    $("pcToken").value = str(load(LS.pcToken, ""));
+  }
+
+  var TOKEN_HINT = "PC'deki LAN Eşleştirme Token'ını gir (PC'de Sağlayıcılar → Yerel Ağ bölümünde görünür).";
+
+  function pcToken() {
+    var t = $("pcToken").value.trim();
+    save(LS.pcToken, t);
+    return t;
+  }
+
+  function pcErrMsg(e) {
+    if (e && e.status === 401) return TOKEN_HINT;
+    return e && e.message ? e.message : String(e);
   }
 
   function saveKeys() {
@@ -635,7 +650,10 @@
   function pcGet(path) {
     var base = pcBase();
     if (!base) return Promise.reject(new Error("Geçerli bir PC adresi yaz (örn. http://192.168.1.42:8765)."));
-    return fetchWithTimeout(base + path, { method: "GET", headers: { Accept: "application/json" } }, 8000).then(function (r) {
+    var headers = { Accept: "application/json" };
+    var token = pcToken();
+    if (token) headers["X-Lunax-Token"] = token;
+    return fetchWithTimeout(base + path, { method: "GET", headers: headers }, 8000).then(function (r) {
       return r.text().then(function (t) {
         var j = null;
         try { j = JSON.parse(t); } catch (e) { /* JSON değil */ }
@@ -655,8 +673,14 @@
     setStatus(st, "Bağlanılıyor…");
     pcGet("/api/health").then(function (j) {
       if (!j.ok) throw new Error("Sağlık kontrolü başarısız.");
-      setStatus(st, "Bağlandı: " + (j.app || "Lunax Note") + " v" + (j.version || "?"), "ok");
+      var label = "Bağlandı: " + (j.app || "Lunax Note") + " v" + (j.version || "?");
+      if (!j.auth_required) { setStatus(st, label, "ok"); return null; }
+      // --lan modu: token'ı korumalı bir uç noktayla doğrula.
+      return pcGet("/api/network-info").then(function () {
+        setStatus(st, label + " · token doğrulandı", "ok");
+      });
     }).catch(function (e) {
+      if (e && e.status === 401) { setStatus(st, TOKEN_HINT, "err"); return; }
       setStatus(st, e.message + " — Aynı Wi-Fi'da mısınız, PC sunucusu ağa açık mı, güvenlik duvarı 8765'e izin veriyor mu?", "err");
     });
   }
@@ -679,7 +703,7 @@
             h("div", { class: "meta", text: (meta.join(" · ") || str(p.description)).slice(0, 120) })),
           h("span", { class: "chev", "aria-hidden": "true", text: "⇩" })));
       });
-    }).catch(function (e) { setStatus(st, e.message, "err"); });
+    }).catch(function (e) { setStatus(st, pcErrMsg(e), "err"); });
   }
 
   function pcImportPack(id, title) {
@@ -732,7 +756,7 @@
       });
     }).catch(function (e) {
       if (e.status === 404) setStatus(st, "Bu PC sürümünde not defteri API'si yok. Lunax Note'u v3'e güncelle.", "err");
-      else setStatus(st, e.message, "err");
+      else setStatus(st, pcErrMsg(e), "err");
     });
   }
 
@@ -740,6 +764,13 @@
     var base = pcBase();
     if (!base) { setStatus($("pcStatus"), "Önce geçerli bir PC adresi yaz.", "err"); return; }
     var url = base + path;
+    var token = pcToken();
+    if (token) {
+      var hashAt = url.indexOf("#");
+      var hash = hashAt >= 0 ? url.slice(hashAt) : "";
+      var noHash = hashAt >= 0 ? url.slice(0, hashAt) : url;
+      url = noHash + (noHash.indexOf("?") >= 0 ? "&" : "?") + "token=" + encodeURIComponent(token) + hash;
+    }
     // Capacitor'da harici adres sistem tarayıcısında açılır; tarayıcıda yeni sekme.
     var w = null;
     try { w = window.open(url, "_blank"); } catch (e) { w = null; }
@@ -797,6 +828,7 @@
     $("pcOpenStudio").addEventListener("click", function () { openPc("/"); });
     $("pcOpenIde").addEventListener("click", function () { openPc("/#ide"); });
     $("pcUrl").addEventListener("change", function () { pcBase(); });
+    $("pcToken").addEventListener("change", function () { pcToken(); });
     $("dataReset").addEventListener("click", resetData);
   }
 

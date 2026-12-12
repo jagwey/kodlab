@@ -308,10 +308,37 @@
 
 
   /* ------------------------------------------------------------------ *
+   * v3.1.1 · LAN pairing token (?token=… → sessionStorage → X-Lunax-Token)
+   * ------------------------------------------------------------------ */
+  const LAN_TOKEN_KEY = 'lunax_lan_token';
+  (function captureLanTokenFromUrl() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const t = (params.get('token') || '').trim();
+      if (t) {
+        sessionStorage.setItem(LAN_TOKEN_KEY, t);
+        params.delete('token');
+        const qs = params.toString();
+        history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
+      }
+    } catch { /* storage unavailable */ }
+  })();
+
+  function getLanToken() {
+    try { return (sessionStorage.getItem(LAN_TOKEN_KEY) || '').trim(); } catch { return ''; }
+  }
+
+  function withLanToken(headers = {}) {
+    const t = getLanToken();
+    if (t) headers['X-Lunax-Token'] = t;
+    return headers;
+  }
+
+  /* ------------------------------------------------------------------ *
    * API
    * ------------------------------------------------------------------ */
   async function api(path, { method = 'GET', body, signal, keepalive } = {}) {
-    const init = { method, signal, keepalive, headers: { Accept: 'application/json' } };
+    const init = { method, signal, keepalive, headers: withLanToken({ Accept: 'application/json' }) };
     if (body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
@@ -353,11 +380,11 @@
       throw new Error('Dosya 150 MB sınırını aşıyor.');
     }
     let body = file;
-    const headers = {
+    const headers = withLanToken({
       'Content-Type': 'application/octet-stream',
       'X-Filename': encodeURIComponent(file.name || 'dosya'),
       ...extraHeaders,
-    };
+    });
     if (file.size > 2 * 1024 * 1024 && typeof CompressionStream === 'function') {
       let dismissZipToast = null;
       if (file.size > 10 * 1024 * 1024) {
@@ -431,7 +458,7 @@
 
   async function downloadUrl(url, fallbackFilename) {
     try {
-      const res = await fetch(url);
+      const res = await fetch(url, { headers: withLanToken({}) });
       if (!res.ok) {
         let errMsg = `İndirme başarısız (HTTP ${res.status}).`;
         try {
@@ -1941,7 +1968,7 @@
       fetch('/api/progress/save', {
         method: 'POST',
         keepalive: true,
-        headers: { 'Content-Type': 'application/json' },
+        headers: withLanToken({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ question_id: job.qid, code: job.code }),
       }).catch(() => {});
     } catch { /* local backup already written */ }
@@ -2775,14 +2802,25 @@
           h('code', { class: 'inline-code' }, '--host 0.0.0.0'), ' ile başlat.'));
       return;
     }
-    D.lanUrlsList.replaceChildren(...urls.map((url) => {
+    const rows = urls.map((url) => {
       const copyBtn = h('button', { class: 'icon-btn', type: 'button', title: 'Adresi kopyala', 'aria-label': `${url} kopyala` }, icon('copy'));
       copyBtn.addEventListener('click', () => copyText(url));
       return h('div', { class: 'lan-url-row' },
         icon('wifi', 'icon dim'),
         h('a', { class: 'mono', href: url, target: '_blank', rel: 'noopener noreferrer', title: url }, url),
         copyBtn);
-    }));
+    });
+    if (r.lan_mode && r.lan_token) {
+      const token = String(r.lan_token);
+      const tokenBtn = h('button', { class: 'icon-btn', type: 'button', title: 'Token\'ı kopyala', 'aria-label': 'LAN eşleştirme token\'ını kopyala' }, icon('copy'));
+      tokenBtn.addEventListener('click', () => copyText(token));
+      rows.push(h('div', { class: 'lan-url-row lan-token-row' },
+        icon('key', 'icon dim'),
+        h('span', { class: 'muted small' }, 'LAN Eşleştirme Token\'ı:'),
+        h('code', { class: 'mono', title: 'Telefondaki uygulamaya bu token\'ı gir' }, token),
+        tokenBtn));
+    }
+    D.lanUrlsList.replaceChildren(...rows);
   }
 
   function openProviders({ focusCred = null } = {}) {

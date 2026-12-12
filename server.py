@@ -8,12 +8,14 @@ import base64
 import binascii
 import errno
 import gzip
+import hmac
 import io
 import ipaddress
 import json
 import mimetypes
 import os
 import re
+import secrets
 import socket
 import subprocess
 import sys
@@ -40,7 +42,7 @@ import providers  # noqa: E402
 import runner  # noqa: E402
 
 APP_NAME = "Lunax Note"
-APP_VERSION = "3.1.0"
+APP_VERSION = "3.1.1"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 MAX_BODY = 32 * 1024 * 1024
@@ -905,10 +907,67 @@ class KodLabHandler(BaseHTTPRequestHandler):
             return
         sys.stderr.write(f"[{self.log_date_time_string()}] {fmt % args}\n")
 
+    # ---- security (v3.1.1): Origin allowlist + LAN pairing token
+    _ALLOWED_WEBVIEW_ORIGINS = frozenset(
+        {"capacitor://localhost", "ionic://localhost", "https://localhost", "http://localhost"}
+    )
+
+    def _is_loopback_client(self) -> bool:
+        return str(self.client_address[0]) in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+    def _is_origin_allowed(self, origin: str) -> bool:
+        origin = origin.strip()
+        if not origin:
+            return False
+        if origin in self._ALLOWED_WEBVIEW_ORIGINS:
+            return True
+        try:
+            parsed = urlsplit(origin)
+            scheme = parsed.scheme
+            hostname = parsed.hostname or ""
+            port = parsed.port
+        except ValueError:
+            return False
+        if scheme not in ("http", "https"):
+            return False
+        if hostname in ("127.0.0.1", "localhost", "::1"):
+            return True
+        if getattr(self.server, "lan_mode", False) and hostname in getattr(self.server, "lan_ips", set()):
+            effective_port = port or (443 if scheme == "https" else 80)
+            return effective_port == int(self.server.server_address[1])
+        return False
+
+    def _check_api_security(self, path: str, method: str) -> None:
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin and not self._is_origin_allowed(origin):
+            raise ApiError(403, "İzin verilmeyen Origin.")
+        if not origin and (self.headers.get("Sec-Fetch-Site") or "").strip().lower() == "cross-site":
+            raise ApiError(403, "Çapraz site isteği reddedildi.")
+        if (
+            method != "OPTIONS"
+            and getattr(self.server, "lan_mode", False)
+            and not self._is_loopback_client()
+            and path != "/api/health"
+        ):
+            provided = (self.headers.get("X-Lunax-Token") or "").strip() or (
+                parse_qs(urlsplit(self.path).query).get("token") or [""]
+            )[0].strip()
+            expected = str(getattr(self.server, "lan_token", "") or "")
+            if not expected or not provided or not hmac.compare_digest(provided.encode(), expected.encode()):
+                raise ApiError(401, "LAN erişimi için geçerli X-Lunax-Token gerekli.")
+
     def _send_cors_headers(self) -> None:
-        self.send_header("Access-Control-Allow-Origin", "*")
+        # Never "*": echo the Origin only when it is on the allowlist.
+        origin = (self.headers.get("Origin") or "").strip() if self.headers else ""
+        if not origin or not self._is_origin_allowed(origin):
+            return
+        self.send_header("Access-Control-Allow-Origin", origin)
+        self.send_header("Vary", "Origin")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Filename, Content-Encoding, X-Source-Name")
+        self.send_header(
+            "Access-Control-Allow-Headers",
+            "Content-Type, X-Filename, Content-Encoding, X-Source-Name, X-Lunax-Token",
+        )
         self.send_header(
             "Access-Control-Expose-Headers",
             "Content-Disposition, X-Original-Bytes, X-Output-Bytes, X-Compression-Method, X-Under-Limit",
@@ -1040,6 +1099,8 @@ class KodLabHandler(BaseHTTPRequestHandler):
     def _dispatch(self, method: str) -> None:
         path = urlsplit(self.path).path
         try:
+            if path.startswith("/api/"):
+                self._check_api_security(path, method)
             if method in ("GET", "HEAD"):
                 self._route_get(path)
             elif method == "POST":
@@ -1063,6 +1124,10 @@ class KodLabHandler(BaseHTTPRequestHandler):
                 pass
 
     def do_OPTIONS(self) -> None:  # noqa: N802
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin and not self._is_origin_allowed(origin):
+            self._send_error_json(403, "İzin verilmeyen Origin.")
+            return
         self.send_response(204)
         self._send_cors_headers()
         self.send_header("Access-Control-Max-Age", "86400")
@@ -1100,13 +1165,29 @@ class KodLabHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         if path == "/api/health":
-            self._send_json({"ok": True, "app": APP_NAME, "version": APP_VERSION})
+            self._send_json(
+                {
+                    "ok": True,
+                    "app": APP_NAME,
+                    "version": APP_VERSION,
+                    "auth_required": bool(getattr(self.server, "lan_mode", False)),
+                }
+            )
             return
         if path == "/api/network-info":
             bound_host = str(self.server.server_address[0])
             bound_port = int(self.server.server_address[1])
             lan_urls = [f"http://{ip}:{bound_port}" for ip in get_lan_ipv4_addresses()]
-            self._send_json({"ok": True, "host": bound_host, "port": bound_port, "lan_urls": lan_urls})
+            info: dict[str, Any] = {
+                "ok": True,
+                "host": bound_host,
+                "port": bound_port,
+                "lan_urls": lan_urls,
+                "lan_mode": bool(getattr(self.server, "lan_mode", False)),
+            }
+            if self._is_loopback_client():
+                info["lan_token"] = str(getattr(self.server, "lan_token", "") or "")
+            self._send_json(info)
             return
         if path == "/api/credentials":
             self._send_json({"ok": True, "credentials": credentials.masked_credentials()})
@@ -1926,6 +2007,9 @@ def ensure_dirs_and_seed() -> None:
 class KodLabServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    lan_mode: bool = False
+    lan_token: str = ""
+    lan_ips: set[str] = set()
 
 
 def bind_server(port: int, strict: bool, host: str = HOST) -> KodLabServer:
@@ -1933,12 +2017,20 @@ def bind_server(port: int, strict: bool, host: str = HOST) -> KodLabServer:
     last_exc: OSError | None = None
     for offset in range(attempts):
         try:
-            return KodLabServer((host, port + offset), KodLabHandler)
+            httpd = KodLabServer((host, port + offset), KodLabHandler)
         except OSError as exc:
             if exc.errno not in (errno.EADDRINUSE, errno.EACCES):
                 raise
             last_exc = exc
             print(f"[Lunax Note] Port {port + offset} meşgul.", flush=True)
+            continue
+        lan_mode = host not in ("127.0.0.1", "localhost", "::1")
+        httpd.lan_mode = lan_mode
+        httpd.lan_ips = set(get_lan_ipv4_addresses()) if lan_mode else set()
+        httpd.lan_token = (
+            ((os.environ.get("KODLAB_LAN_TOKEN") or "").strip() or secrets.token_urlsafe(18)) if lan_mode else ""
+        )
+        return httpd
     raise SystemExit(f"[Lunax Note] Boş port bulunamadı ({port}-{port + attempts - 1}): {last_exc}")
 
 
@@ -1956,6 +2048,8 @@ def main() -> int:
     ensure_dirs_and_seed()
     httpd = bind_server(args.port, args.strict_port, host=host)
     port = httpd.server_address[1]
+    if httpd.lan_mode:
+        print(f"[Lunax Note] LAN Token: {httpd.lan_token}", flush=True)
     if host == "0.0.0.0":
         print(f"[Lunax Note] Yerel: http://127.0.0.1:{port}", flush=True)
         for ip in get_lan_ipv4_addresses():

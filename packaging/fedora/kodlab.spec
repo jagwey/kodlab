@@ -1,5 +1,5 @@
 Name:           lunax-note
-Version:        3.1.0
+Version:        3.1.1
 Release:        1%{?dist}
 Summary:        Lunax Note — Yerel AI Çalışma Defteri, Test Stüdyosu ve Python IDE
 
@@ -116,6 +116,12 @@ EOF
 %{_userunitdir}/lunax-note.service
 
 %changelog
+* Sat Dec 12 2026 Jagwey <jagwey@users.noreply.github.com> - 3.1.1-1
+- Güvenlik: CORS "*" kaldırıldı; yalnız yerel/WebView Origin'lerine izin verilir
+- Güvenlik: izin verilmeyen Origin ve çapraz site API istekleri 403 ile reddedilir
+- Güvenlik: --lan modunda diğer cihazlar için X-Lunax-Token eşleştirme token'ı zorunlu
+- Mobil: PC bağlantısına LAN Eşleştirme Token'ı alanı eklendi
+
 * Sat Dec 12 2026 Jagwey <jagwey@users.noreply.github.com> - 3.1.0-1
 - >20 MB otomatik gzip/ZIP ve Ghostscript sıkıştırma (/api/compress-file)
 - .pptx, .docx, .odt, .odp ve .zip dosya ayrıştırıcıları

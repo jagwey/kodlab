@@ -8,6 +8,12 @@ Lunax Note; ders notlarınızı, PDF'lerinizi, web bağlantılarınızı ve Goog
 
 ---
 
+## v3.1.1 Güvenlik Sertleştirmesi
+
+- **Origin allowlist:** CORS artık `*` değil. Yalnız yerel (`127.0.0.1`, `localhost`, `::1`), mobil WebView (`capacitor://localhost`, `ionic://localhost`, `http(s)://localhost`) ve `--lan` modunda sunucunun kendi LAN adresi:portu kabul edilir. Başka bir siteden gelen API isteği (ör. `https://evil.example`) ve Origin'siz `Sec-Fetch-Site: cross-site` istekleri `403` alır; ön kontrol (`OPTIONS`) de reddedilir.
+- **`--lan` eşleştirme token'ı:** `--lan` ile başlatılan sunucu açılışta bir token üretir (`[Lunax Note] LAN Token: …`) veya `KODLAB_LAN_TOKEN` ortam değişkenini kullanır. Bu bilgisayar dışındaki cihazların `/api/*` istekleri `X-Lunax-Token` başlığı (veya `?token=`) olmadan `401` alır; `/api/health` açık kalır ve `auth_required: true` döner.
+- Token yalnız bu bilgisayardan (loopback) `/api/network-info` ile okunur ve Sağlayıcılar → Yerel Ağ kartında tek tıkla kopyalanır. Android uygulamasında **PC → LAN Eşleştirme Token'ı** alanına yapıştırılır; PC Studio bağlantıları token'ı `?token=` ile taşır.
+
 ## v3.1.0 Yenilikleri
 
 - **>20 MB Akıllı Sıkıştırma & Paylaşım (`/api/compress-file`):** 20 MB üstü büyük dosyalar yüklenirken otomatik `gzip` ile aktarılır; ayrıca PDF dosyaları Ghostscript ile optimize edilip diğer büyük dosyalar yüksek oranlı `.zip` arşivine sıkıştırılarak paylaşım limitlerinin (<18–20 MB) altına indirilir.
@@ -53,13 +59,13 @@ Hazır paketleri [GitHub Releases](https://github.com/jagwey/kodlab/releases) sa
 
 | Platform | Paket | Özellik |
 | --- | --- | --- |
-| **Fedora Linux** *(Öncelikli)* | `lunax-note-3.1.0-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`lunax-note`), masaüstü ikonu, `/usr/bin/lunax-note-server`, `systemd --user` servisi ve opsiyonel `ghostscript` PDF sıkıştırma desteği |
+| **Fedora Linux** *(Öncelikli)* | `lunax-note-3.1.1-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`lunax-note`), masaüstü ikonu, `/usr/bin/lunax-note-server`, `systemd --user` servisi ve opsiyonel `ghostscript` PDF sıkıştırma desteği |
 | **Windows 10/11** | `LunaxNote-Windows-x64.exe` | Tek dosyalık taşınabilir uygulama (WebView2 yerel pencere + Python arka ucu) |
 | **Android** | `LunaxNote-Android.apk` | Çevrimdışı 12 soruluk Python Quiz + Flashcard, telefondan Gemini/Claude API ile test/kart üretimi ve aynı Wi-Fi'dan PC Lunax Note (`--lan`) bağlantısı |
 
 ### Fedora `.rpm` Kurulumu (Önerilen)
 ```bash
-sudo dnf install ./lunax-note-3.1.0-1.fc*.noarch.rpm
+sudo dnf install ./lunax-note-3.1.1-1.fc*.noarch.rpm
 lunax-note
 ```
 
@@ -77,7 +83,7 @@ bash packaging/fedora/build_rpm.sh   # Yerel .noarch.rpm paketi üret (dist/ alt
 
 | Dosya / Dizin | Sorumluluk |
 | --- | --- |
-| `server.py` | Yerel/LAN HTTP API (`3.1.0`), gzip/ZIP+Ghostscript sıkıştırma, `.pptx`/`.docx`/`.odt`/`.odp`/`.zip` ayrıştırıcı, `.lunax.zip` dışa/içe aktarma, `/api/analytics`, salt okunur `/usr/share/lunax-note` uyumu, CORS |
+| `server.py` | Yerel/LAN HTTP API (`3.1.1`), gzip/ZIP+Ghostscript sıkıştırma, `.pptx`/`.docx`/`.odt`/`.odp`/`.zip` ayrıştırıcı, `.lunax.zip` dışa/içe aktarma, `/api/analytics`, salt okunur `/usr/share/lunax-note` uyumu, Origin allowlist CORS + `--lan` token |
 | `providers.py` | Çoklu CLI (`claude`, `gemini`, `codex`, `agy`, özel) + HTTPS API (`gemini_api`, `claude_api`) + otomatik failover |
 | `credentials.py` | `0600` izinli yerel anahtar/GCP/OAuth deposu |
 | `notebooks.py` | NotebookLM tarzı çalışma defterleri, URL kazıyıcı, rehber/flashcard/sohbet + Google Discovery Engine API |

@@ -24,7 +24,13 @@
   - **Windows:** PyInstaller + `pywebview` tek dosyalık `LunaxNote-Windows-x64.exe` (`packaging/windows/`).
   - **Android:** Capacitor hibrit `LunaxNote-Android.apk` (`mobile/` — çevrimdışı 12 soruluk quiz & flashcard, telefondan Gemini/Claude API ile üretim, yerel Wi-Fi `--lan` ile PC Lunax Note bağlantısı).
 
-### v3.1.0 — Akıllı Sıkıştırma, Çoklu Belge & Ders, Analiz, Pomodoro ve `.lunax.zip` (Güncel)
+### v3.1.1 — Güvenlik Sertleştirmesi: Origin Allowlist + `--lan` Eşleştirme Token'ı (Güncel)
+- **Origin allowlist:** `Access-Control-Allow-Origin: *` kaldırıldı; izinli Origin yankılanır (`Vary: Origin`). Yerel, Capacitor/Ionic WebView ve `--lan` modunda sunucunun kendi LAN IP:port'u dışındaki Origin'ler `/api/*` ve `OPTIONS` için `403`. Origin'siz `Sec-Fetch-Site: cross-site` istekleri `403`.
+- **`--lan` token:** `secrets.token_urlsafe(18)` veya `KODLAB_LAN_TOKEN`; loopback dışı istemciler `X-Lunax-Token`/`?token=` olmadan `401` (`hmac.compare_digest`). `/api/health` açık, `auth_required` döner; `/api/network-info` `lan_mode` döner, `lan_token` yalnız loopback'e.
+- **İstemciler:** Web (`?token=` → `sessionStorage` → `X-Lunax-Token`, LAN kartında kopyalanabilir token satırı); mobil (`#pcToken`, `kodlab.pcToken`, 401'de Türkçe uyarı, `openPc` `?token=`).
+- **Paket:** `dist/lunax-note-3.1.1-1.fc45.noarch.rpm`.
+
+### v3.1.0 — Akıllı Sıkıştırma, Çoklu Belge & Ders, Analiz, Pomodoro ve `.lunax.zip`
 - **>20 MB Otomatik Gzip / ZIP + Ghostscript Sıkıştırma (`/api/compress-file`):** Büyük yüklemelerde istemci-sunucu `Content-Encoding: gzip` aktarımı, PDF'ler için `ghostscript` (RPM `Recommends: ghostscript`) tabanlı sıkıştırma ve büyük metin/belgeler için hedef boyut (`target_mb`) altında `.zip` arşivleme + paylaşım akışı (`compressShareBtn`).
 - **Genişletilmiş Belge Ayrıştırıcıları (`/api/extract-file`):** Standart Python/PDF/Markdown/Notebook dosyalarına ek olarak `.pptx`, `.docx`, `.odt`, `.odp` ve çoklu dosya içeren `.zip` paketlerinden doğrudan metin çıkarma.
 - **Taşınabilir `.lunax.zip` Dışa / İçe Aktarma:** Sınav paketleri (`/api/export/pack/<id>`) ve çalışma defterleri için `bundle.json` + `.md` içeren `.lunax.zip` dışa aktarma ve tek tıkla içe aktarma (`importBundleBtn`).
