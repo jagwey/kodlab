@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -38,13 +39,35 @@ def credentials_path() -> Path:
 
 # --------------------------------------------------------------------------- storage
 
+def _backup_corrupt_unlocked(path: Path) -> None:
+    try:
+        if path.is_file():
+            backup = path.with_name(f"{path.name}.corrupt_{int(time.time())}")
+            shutil.copy2(path, backup)
+            try:
+                os.chmod(backup, 0o600)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
 def _load_unlocked() -> dict[str, str]:
     path = credentials_path()
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (FileNotFoundError, OSError, json.JSONDecodeError, UnicodeDecodeError):
+        raw = path.read_text(encoding="utf-8")
+    except (FileNotFoundError, OSError):
+        return {}
+    except UnicodeDecodeError:
+        _backup_corrupt_unlocked(path)
+        return {}
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        _backup_corrupt_unlocked(path)
         return {}
     if not isinstance(data, dict):
+        _backup_corrupt_unlocked(path)
         return {}
     return {k: v.strip() for k, v in data.items() if k in ALL_FIELDS and isinstance(v, str) and v.strip()}
 
@@ -62,6 +85,8 @@ def _save_unlocked(data: dict[str, str]) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=2)
+            fh.flush()
+            os.fsync(fh.fileno())
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
     except BaseException:
@@ -147,12 +172,25 @@ def gcloud_available() -> bool:
     return shutil.which("gcloud") is not None
 
 
+def _resolve_from_saved(saved: dict[str, str], key: str) -> str | None:
+    val = saved.get(key)
+    if val:
+        return val
+    env_name = ENV_NAMES.get(key)
+    if env_name:
+        env_val = (os.environ.get(env_name) or "").strip()
+        if env_val:
+            return env_val
+    return None
+
+
 def masked_credentials() -> dict[str, Any]:
+    saved = load_credentials()
     out: dict[str, Any] = {}
     for key in SECRET_FIELDS:
-        val = get_raw_secret(key)
+        val = _resolve_from_saved(saved, key)
         out[key] = {"set": bool(val), "masked": mask_secret(val)}
-    out["google_cloud_project"] = get_raw_secret("google_cloud_project") or ""
+    out["google_cloud_project"] = _resolve_from_saved(saved, "google_cloud_project") or ""
     out["gcloud_available"] = gcloud_available()
     return out
 

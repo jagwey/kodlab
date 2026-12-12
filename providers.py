@@ -7,14 +7,20 @@ CLI providers (claude / gemini / codex / agy / custom) plus direct HTTPS API pro
 
 from __future__ import annotations
 
+import ast
+import io
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
+import signal
 import subprocess
 import tempfile
+import threading
 import time
+import tokenize
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -24,6 +30,18 @@ from typing import Any
 
 import credentials
 import runner
+
+_pack_write_lock = threading.RLock()
+
+
+class ProviderError(Exception):
+    """Structured provider input/configuration error mapped by server.py."""
+
+    def __init__(self, message: str, status: int = 400, code: str = "bad_command"):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+        self.code = code
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_PACKS_DIR = BASE_DIR / "packs"
@@ -354,18 +372,43 @@ def _strip_ansi(text: str) -> str:
 
 
 def _run(argv: list[str], prompt: str | None, env: dict[str, str], cwd: str, timeout: float) -> tuple[int, str, str]:
-    proc = subprocess.run(
-        argv,
-        input=prompt.encode("utf-8") if prompt is not None else None,
-        stdin=None if prompt is not None else subprocess.DEVNULL,
-        capture_output=True,
-        env=env,
-        cwd=cwd,
-        timeout=timeout,
+    popen_kwargs: dict[str, Any] = {
+        "stdin": subprocess.PIPE if prompt is not None else subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "env": env,
+        "cwd": cwd,
+    }
+    if os.name == "posix":
+        popen_kwargs["start_new_session"] = True
+    proc = subprocess.Popen(argv, **popen_kwargs)
+    input_bytes = prompt.encode("utf-8") if prompt is not None else None
+    try:
+        stdout_b, stderr_b = proc.communicate(input=input_bytes, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        if os.name == "posix" and hasattr(os, "killpg"):
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+        else:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        try:
+            proc.communicate(timeout=1.0)
+        except Exception:  # noqa: BLE001
+            pass
+        raise
+    return (
+        proc.returncode,
+        (stdout_b or b"").decode("utf-8", errors="replace"),
+        (stderr_b or b"").decode("utf-8", errors="replace"),
     )
-    return (proc.returncode,
-            proc.stdout.decode("utf-8", errors="replace"),
-            proc.stderr.decode("utf-8", errors="replace"))
 
 
 def _unknown_flag(text: str) -> bool:
@@ -542,8 +585,17 @@ def _call_single_provider(pid: str, prompt: str, model: str | None = None,
             if pid == "custom":
                 cmd = (custom_command or "").strip()
                 if not cmd:
-                    return {"ok": False, "provider_used": "custom", "text": "", "error": "Özel komut boş."}
-                argv = shlex.split(cmd)
+                    raise ProviderError("Özel komut boş.", status=400, code="bad_command")
+                try:
+                    argv = shlex.split(cmd)
+                except ValueError as exc:
+                    raise ProviderError(
+                        f"Özel komut çözümlenemedi: {exc}",
+                        status=400,
+                        code="bad_command",
+                    ) from exc
+                if not argv:
+                    raise ProviderError("Özel komut boş.", status=400, code="bad_command")
                 binary = find_binary(argv[0]) or argv[0]
                 argv[0] = binary
                 code, out, errout = _run(argv, prompt, _build_env(binary), tmpdir, timeout)
@@ -910,7 +962,7 @@ def _validate_question(q: Any) -> str | None:
     return None
 
 
-def _starter_from_solution(solution: str) -> str:
+def _starter_from_solution_legacy(solution: str) -> str:
     lines: list[str] = []
     for line in solution.splitlines():
         m = re.match(r"^(\s*)(def |class )", line)
@@ -923,6 +975,88 @@ def _starter_from_solution(solution: str) -> str:
                 lines.append(f"{m.group(1)}    pass")
             lines.append("")
     return "\n".join(lines).strip() + "\n" if lines else "# kodunu buraya yaz\n"
+
+
+def _extract_header_source(src_lines: list[str], node: ast.AST) -> str | None:
+    """Extract the exact def/async def/class header up to and including its closing ':'."""
+    decorators = getattr(node, "decorator_list", None) or []
+    start_line = decorators[0].lineno if decorators else node.lineno
+    def_line = node.lineno
+    end_line = getattr(node, "end_lineno", None) or len(src_lines)
+    slice_text = "\n".join(src_lines[def_line - 1 : end_line])
+    depth = 0
+    colon_pos: tuple[int, int] | None = None
+    try:
+        for tok in tokenize.generate_tokens(io.StringIO(slice_text).readline):
+            if tok.type == tokenize.OP:
+                if tok.string in ("(", "[", "{"):
+                    depth += 1
+                elif tok.string in (")", "]", "}"):
+                    depth = max(0, depth - 1)
+                elif tok.string == ":" and depth == 0:
+                    colon_pos = tok.end
+                    break
+    except tokenize.TokenError:
+        return None
+    if colon_pos is None:
+        return None
+    rel_end_line, end_col = colon_pos
+    abs_end_line = def_line - 1 + rel_end_line
+    header_lines: list[str] = []
+    if start_line < def_line:
+        header_lines.extend(src_lines[start_line - 1 : def_line - 1])
+    if abs_end_line == def_line:
+        header_lines.append(src_lines[def_line - 1][:end_col].rstrip())
+    else:
+        header_lines.extend(src_lines[def_line - 1 : abs_end_line - 1])
+        header_lines.append(src_lines[abs_end_line - 1][:end_col].rstrip())
+    return "\n".join(header_lines)
+
+
+def _starter_from_solution(solution: str) -> str:
+    try:
+        tree = ast.parse(solution)
+    except SyntaxError:
+        return _starter_from_solution_legacy(solution)
+
+    src_lines = solution.splitlines()
+    blocks: list[str] = []
+
+    def _emit_nodes(nodes: list[ast.stmt]) -> None:
+        for node in nodes:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                header = _extract_header_source(src_lines, node)
+                if not header:
+                    continue
+                indent = " " * node.col_offset
+                blocks.append(f"{header}\n{indent}    # kodunu buraya yaz\n{indent}    pass")
+            elif isinstance(node, ast.ClassDef):
+                header = _extract_header_source(src_lines, node)
+                if not header:
+                    continue
+                indent = " " * node.col_offset
+                child_defs = [
+                    child for child in node.body
+                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                ]
+                if not child_defs:
+                    blocks.append(f"{header}\n{indent}    pass")
+                else:
+                    before = len(blocks)
+                    blocks.append(header)
+                    _emit_nodes(child_defs)
+                    if len(blocks) == before + 1:
+                        blocks[-1] = f"{header}\n{indent}    pass"
+
+    _emit_nodes(tree.body)
+    if not blocks:
+        return "# kodunu buraya yaz\n"
+    result = "\n\n".join(blocks).strip() + "\n"
+    try:
+        ast.parse(result)
+    except SyntaxError:
+        return _starter_from_solution_legacy(solution)
+    return result
 
 
 def _unique_id(q: dict[str, Any], idx: int, used_ids: set[str]) -> str:
@@ -1152,7 +1286,7 @@ def generate_exam_pack(provider_id: str, source_text: str, source_filename: str 
         exam_minutes = 0
     if exam_minutes <= 0:
         exam_minutes = max(10, sum(2 if q.get("type") == "mcq" else 8 for q in verified))
-    pack_id = f"custom_{int(time.time())}_{_slugify(pack_title)}"
+    pack_id = f"custom_{int(time.time())}_{_slugify(pack_title)}_{secrets.token_hex(3)}"
     description = str(data.get("description") or "").strip() or f"{provider_used} ile üretilen {len(verified)} soruluk pratik paket."
     if rejected:
         description += f" ({len(rejected)} soru doğrulamayı geçemediği için çıkarıldı.)"
@@ -1170,8 +1304,22 @@ def generate_exam_pack(provider_id: str, source_text: str, source_filename: str 
         "questions": verified,
     }
     target_dir = Path(packs_dir) if packs_dir else DEFAULT_PACKS_DIR
-    target_dir.mkdir(parents=True, exist_ok=True)
-    (target_dir / f"{pack_id}.json").write_text(json.dumps(pack, ensure_ascii=False, indent=2), encoding="utf-8")
+    target_path = target_dir / f"{pack_id}.json"
+    with _pack_write_lock:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        tmp_path = target_path.with_suffix(f".json.tmp{os.getpid()}_{threading.get_ident()}")
+        try:
+            with open(tmp_path, "w", encoding="utf-8") as fh:
+                json.dump(pack, fh, ensure_ascii=False, indent=2)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_path, target_path)
+        except BaseException:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
     return {
         "ok": True,
         "pack": pack,

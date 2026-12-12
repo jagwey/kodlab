@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import atexit
 import glob
+import json
 import os
 import shutil
 import signal
@@ -70,13 +71,17 @@ def build_child_env() -> dict[str, str]:
 
 
 def is_server_healthy(port: int, timeout: float = 0.6) -> bool:
-    """Return True if KodLab /api/health responds HTTP 200 on localhost:port."""
+    """Return True if Lunax Note /api/health responds HTTP 200 with app == 'Lunax Note'."""
     url = f"http://{HOST}:{port}/api/health"
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with opener.open(url, timeout=timeout) as resp:
-            return resp.status == 200
-    except (urllib.error.URLError, TimeoutError, OSError):
+            if resp.status != 200:
+                return False
+            body = resp.read(65536)
+        data = json.loads(body.decode("utf-8"))
+        return isinstance(data, dict) and data.get("app") == "Lunax Note"
+    except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, UnicodeDecodeError, ValueError):
         return False
 
 
@@ -242,6 +247,7 @@ def _run_gtk_app(url: str, server_mgr: ServerProcessManager) -> int:
             self._window: Adw.ApplicationWindow | None = None
             self._webview: WebKit.WebView | None = None
             self._toolbar_view: Adw.ToolbarView | None = None
+            self._toast_overlay: Adw.ToastOverlay | None = None
             self._fs_button: Gtk.Button | None = None
 
         def do_startup(self) -> None:
@@ -318,11 +324,17 @@ def _run_gtk_app(url: str, server_mgr: ServerProcessManager) -> int:
             settings.set_enable_developer_extras(True)
 
             webview.connect("decide-policy", self._on_decide_policy)
+            network_session = webview.get_network_session()
+            if network_session is not None:
+                network_session.connect("download-started", self._on_download_started)
 
             toolbar_view = Adw.ToolbarView()
             toolbar_view.add_top_bar(header_bar)
             toolbar_view.set_content(webview)
-            window.set_content(toolbar_view)
+
+            toast_overlay = Adw.ToastOverlay()
+            toast_overlay.set_child(toolbar_view)
+            window.set_content(toast_overlay)
 
             key_controller = Gtk.EventControllerKey()
             key_controller.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -335,6 +347,7 @@ def _run_gtk_app(url: str, server_mgr: ServerProcessManager) -> int:
             self._window = window
             self._webview = webview
             self._toolbar_view = toolbar_view
+            self._toast_overlay = toast_overlay
 
             webview.load_uri(self._url)
             window.present()
@@ -390,12 +403,84 @@ def _run_gtk_app(url: str, server_mgr: ServerProcessManager) -> int:
                 return True
             return False
 
+        def _show_toast(self, message: str) -> None:
+            if self._toast_overlay is not None:
+                self._toast_overlay.add_toast(Adw.Toast.new(message))
+
+        def _on_download_started(
+            self,
+            _session: WebKit.NetworkSession,
+            download: WebKit.Download,
+        ) -> None:
+            cancelled = [False]
+
+            def on_decide_destination(dl: WebKit.Download, suggested_filename: str) -> bool:
+                dl_dir = (
+                    GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
+                    or str(Path.home() / "Downloads")
+                )
+                dialog = Gtk.FileDialog()
+                safe_name = Path(suggested_filename or "dosya.bin").name or "dosya.bin"
+                dialog.set_initial_name(safe_name)
+                if dl_dir and Path(dl_dir).is_dir():
+                    dialog.set_initial_folder(Gio.File.new_for_path(dl_dir))
+
+                def on_save_done(dlg: Gtk.FileDialog, result: Gio.AsyncResult) -> None:
+                    try:
+                        gfile = dlg.save_finish(result)
+                    except GLib.Error:
+                        cancelled[0] = True
+                        dl.cancel()
+                        return
+                    if gfile is None:
+                        cancelled[0] = True
+                        dl.cancel()
+                        return
+                    dest_path = gfile.get_path()
+                    if not dest_path:
+                        cancelled[0] = True
+                        dl.cancel()
+                        return
+                    dl.set_destination(dest_path)
+
+                dialog.save(self._window, None, on_save_done)
+                return True
+
+            def on_finished(dl: WebKit.Download) -> None:
+                dest = dl.get_destination() or ""
+                fname = Path(dest).name if dest else "dosya"
+                self._show_toast(f"Kaydedildi: {fname}")
+
+            def on_failed(_dl: WebKit.Download, error: GLib.Error) -> None:
+                if cancelled[0]:
+                    return
+                try:
+                    if error.code == int(WebKit.DownloadError.CANCELLED_BY_USER):
+                        return
+                except Exception:  # noqa: BLE001
+                    pass
+                msg = getattr(error, "message", str(error))
+                self._show_toast(f"İndirme hatası: {msg}")
+
+            download.connect("decide-destination", on_decide_destination)
+            download.connect("finished", on_finished)
+            download.connect("failed", on_failed)
+
         def _on_decide_policy(
             self,
             webview: WebKit.WebView,
             decision: WebKit.PolicyDecision,
             decision_type: WebKit.PolicyDecisionType,
         ) -> bool:
+            if decision_type == WebKit.PolicyDecisionType.RESPONSE:
+                response = decision.get_response()
+                headers = response.get_http_headers() if response is not None else None
+                cd = (headers.get_one("Content-Disposition") or "").lower() if headers is not None else ""
+                if not decision.is_mime_type_supported() or "attachment" in cd:
+                    decision.download()
+                    return True
+                return False
+
             if decision_type not in (
                 WebKit.PolicyDecisionType.NAVIGATION_ACTION,
                 WebKit.PolicyDecisionType.NEW_WINDOW_ACTION,

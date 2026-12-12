@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+import ipaddress
 import json
 import os
 import re
 import secrets
+import socket
 import threading
 import time
 import urllib.error
@@ -58,11 +60,18 @@ _nb_lock = threading.RLock()
 class NotebookError(Exception):
     """Structured domain error mapped to HTTP status codes by server.py."""
 
-    def __init__(self, status: int, message: str, extra: dict[str, Any] | None = None):
+    def __init__(
+        self,
+        status: int,
+        message: str,
+        extra: dict[str, Any] | None = None,
+        code: str = "",
+    ):
         super().__init__(message)
         self.status = status
         self.message = message
         self.extra = extra or {}
+        self.code = code
 
 
 # --------------------------------------------------------------------------- helpers
@@ -87,8 +96,18 @@ def _make_preview(text: str) -> str:
 def _atomic_write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.tmp{os.getpid()}_{threading.get_ident()}")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def _nb_path(notebooks_dir: Path, nb_id: str) -> Path:
@@ -304,18 +323,96 @@ def html_to_text(html_doc: str) -> tuple[str, str]:
     return parser.get_text(), parser.get_title()
 
 
-def fetch_url_text(url: str) -> tuple[str, str]:
+def _check_ip_allowed(ip_str: str, allow_private: bool) -> None:
+    try:
+        addr = ipaddress.ip_address(ip_str)
+    except ValueError as exc:
+        raise NotebookError(400, "Geçersiz hedef IP adresi.", code="url_blocked") from exc
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    if (
+        addr.is_loopback
+        or addr.is_link_local
+        or addr.is_multicast
+        or addr.is_unspecified
+        or addr.is_reserved
+    ):
+        raise NotebookError(400, "Güvenlik nedeniyle bu hedef adres engellendi.", code="url_blocked")
+    if addr.is_private and not allow_private:
+        raise NotebookError(
+            400,
+            "Özel/yerel ağ adreslerine LAN istemcisinden erişim engellendi.",
+            code="url_blocked",
+        )
+
+
+def _validate_url_target(raw_url: str, allow_private: bool = False) -> urllib.parse.SplitResult:
+    url = (raw_url or "").strip()
+    if not url or any(ch in url for ch in ("\r", "\n", "\x00")):
+        raise NotebookError(400, "Geçerli bir http:// veya https:// adresi gir.", code="url_blocked")
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        port = parsed.port
+    except ValueError as exc:
+        raise NotebookError(400, "Geçersiz URL biçimi.", code="url_blocked") from exc
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https") or not parsed.netloc or not parsed.hostname:
+        raise NotebookError(400, "Yalnızca http:// veya https:// adresleri desteklenir.", code="url_blocked")
+    hostname = parsed.hostname
+    target_port = port or (443 if scheme == "https" else 80)
+
+    # Immediate check if hostname is an IP literal.
+    try:
+        ipaddress.ip_address(hostname)
+    except ValueError:
+        pass
+    else:
+        _check_ip_allowed(hostname, allow_private=allow_private)
+
+    try:
+        addrinfos = socket.getaddrinfo(hostname, target_port, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise NotebookError(400, f"URL'ye bağlanılamadı: {exc}") from exc
+    if not addrinfos:
+        raise NotebookError(400, "Hedef adres çözümlenemedi.", code="url_blocked")
+    for info in addrinfos:
+        sockaddr = info[4]
+        if sockaddr and sockaddr[0]:
+            _check_ip_allowed(str(sockaddr[0]), allow_private=allow_private)
+    return parsed
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(self, allow_private: bool = False, max_redirects: int = 3) -> None:
+        super().__init__()
+        self._allow_private = allow_private
+        self._max_redirects = max_redirects
+        self._redirects = 0
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        self._redirects += 1
+        if self._redirects > self._max_redirects:
+            raise NotebookError(400, "Çok fazla yönlendirme (en fazla 3).", code="url_blocked")
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        _validate_url_target(resolved, allow_private=self._allow_private)
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
+def fetch_url_text(url: str, allow_private: bool = False) -> tuple[str, str]:
     """Validate and fetch an HTTP(S) URL (max 2 MB, 15 s timeout) into clean readable text.
 
     Returns ``(text, suggested_title)``. Raises ``NotebookError`` on validation or fetch error.
     """
     raw_url = (url or "").strip()
-    if not raw_url or any(ch in raw_url for ch in ("\r", "\n", "\x00")):
-        raise NotebookError(400, "Geçerli bir http:// veya https:// adresi gir.")
-    parsed = urllib.parse.urlsplit(raw_url)
-    scheme = (parsed.scheme or "").lower()
-    if scheme not in ("http", "https") or not parsed.netloc:
-        raise NotebookError(400, "Yalnızca http:// veya https:// adresleri desteklenir.")
+    parsed = _validate_url_target(raw_url, allow_private=allow_private)
 
     req = urllib.request.Request(
         raw_url,
@@ -325,8 +422,11 @@ def fetch_url_text(url: str) -> tuple[str, str]:
             "Accept": "text/html, text/plain, text/markdown;q=0.9, */*;q=0.5",
         },
     )
+    opener = urllib.request.build_opener(
+        _SafeRedirectHandler(allow_private=allow_private, max_redirects=3)
+    )
     try:
-        with urllib.request.urlopen(req, timeout=URL_TIMEOUT) as resp:
+        with opener.open(req, timeout=URL_TIMEOUT) as resp:
             cl = resp.headers.get("Content-Length")
             if cl and cl.isdigit() and int(cl) > MAX_URL_BYTES:
                 raise NotebookError(400, "URL içeriği 2 MB sınırını aşıyor.")
@@ -438,6 +538,7 @@ def add_source(
     nb_id: str,
     body: dict[str, Any],
     extract_text_fn: Callable[[str, bytes], tuple[str | None, str | None]],
+    allow_private: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Add a text, file, URL, or NotebookLM source to a notebook.
 
@@ -474,7 +575,7 @@ def add_source(
         source_url = str(body.get("url") or "").strip()
         if not source_url:
             raise NotebookError(400, "'url' alanı gerekli.")
-        text, suggested_name = fetch_url_text(source_url)
+        text, suggested_name = fetch_url_text(source_url, allow_private=allow_private)
         name = explicit_name or suggested_name
     elif kind == "file" or ((has_raw or has_b64) and kind != "url"):
         filename = str(body.get("filename") or explicit_name or "dosya.txt")

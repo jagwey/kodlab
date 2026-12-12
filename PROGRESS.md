@@ -24,7 +24,23 @@
   - **Windows:** PyInstaller + `pywebview` tek dosyalık `LunaxNote-Windows-x64.exe` (`packaging/windows/`).
   - **Android:** Capacitor hibrit `LunaxNote-Android.apk` (`mobile/` — çevrimdışı 12 soruluk quiz & flashcard, telefondan Gemini/Claude API ile üretim, yerel Wi-Fi `--lan` ile PC Lunax Note bağlantısı).
 
-### v3.1.1 — Güvenlik Sertleştirmesi: Origin Allowlist + `--lan` Eşleştirme Token'ı (Güncel)
+### v3.2.0 — Derin Debug & Sertleştirme: Native GTK4/Windows, Host/Port-Sıkı Güvenlik, `#token=` LAN, Idempotent Pomodoro & Flashcard UX (Güncel)
+- **Masaüstü Native Kabuklar:**
+  - **Fedora (`kodlab_desktop.py`):** GTK4 / WebKit6 native dosya kaydetme diyaloğu (`Gtk.FileDialog`) ve `Adw.ToastOverlay` bildirimleri eklendi.
+  - **Windows (`packaging/windows/kodlab_win.py`, `runner.py`):** PyInstaller frozen `.exe` içinde izole kod yürütme harness'ı ve WebView2 `ALLOW_DOWNLOADS` indirme desteği düzeltildi.
+- **Güvenlik & Ağ Sertleştirmesi (`server.py`, `notebooks.py`):**
+  - `Host` başlığı doğrulaması (`host_not_allowed`), port-sıkı `Origin` allowlist (`origin_not_allowed`), dinamik `lan_ips` tazelemesi ve defter URL kazıyıcısı için SSRF koruması (`url_blocked`) eklendi.
+  - `#token=` hash tabanlı LAN eşleştirme bağlantısı (eski `?token=` uyumlu + `replaceState` temizliği), `401` yanıtında açılan **Erişim Kodu** modalı (`#lanAuthModal`) ve opt-in **"Bu cihazda hatırla"** (`localStorage` + *Unut* düğmesi) eklendi.
+- **Çalışma Deneyimi & Arayüz (`static/app.js`, `static/style.css`, `mobile/www/app.js`):**
+  - **Pomodoro:** `session_id` tabanlı sunucu tarafı tekilleştirme (`deduplicated`) ve kapalı/uyuyan sekme süre telafisi.
+  - **Flashcards:** `Space` tuşu ve filtre düzeltmeleri, `1`/`2`/`3` değerlendirme kısayolları ve deste ustalık özeti.
+  - **390px Mobil & A11y:** Dar ekran üst çubuk düzeni, taşma engelleme ve erişilebilirlik iyileştirmeleri.
+- **Ayrıştırıcı & CI Dayanıklılığı (`.github/workflows/release.yml`):**
+  - Bozuk ZIP/Office dosyalarında güvenli hata yönetimi (`file_corrupt`) ve `files_count`/`file_count` uyumu.
+  - Node 24 uyumlu güncel GitHub Actions sürümleri ve Gradle 429 hız sınırına dirençli yeniden denemeli Android APK derlemesi.
+- **Paket:** `dist/lunax-note-3.2.0-1.fc45.noarch.rpm`.
+
+### v3.1.1 — Güvenlik Sertleştirmesi: Origin Allowlist + `--lan` Eşleştirme Token'ı
 - **Origin allowlist:** `Access-Control-Allow-Origin: *` kaldırıldı; izinli Origin yankılanır (`Vary: Origin`). Yerel, Capacitor/Ionic WebView ve `--lan` modunda sunucunun kendi LAN IP:port'u dışındaki Origin'ler `/api/*` ve `OPTIONS` için `403`. Origin'siz `Sec-Fetch-Site: cross-site` istekleri `403`.
 - **`--lan` token:** `secrets.token_urlsafe(18)` veya `KODLAB_LAN_TOKEN`; loopback dışı istemciler `X-Lunax-Token`/`?token=` olmadan `401` (`hmac.compare_digest`). `/api/health` açık, `auth_required` döner; `/api/network-info` `lan_mode` döner, `lan_token` yalnız loopback'e.
 - **İstemciler:** Web (`?token=` → `sessionStorage` → `X-Lunax-Token`, LAN kartında kopyalanabilir token satırı); mobil (`#pcToken`, `kodlab.pcToken`, 401'de Türkçe uyarı, `openPc` `?token=`).

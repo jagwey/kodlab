@@ -8,6 +8,17 @@ Lunax Note; ders notlarınızı, PDF'lerinizi, web bağlantılarınızı ve Goog
 
 ---
 
+## v3.2.0 Derin Güvenlik, Masaüstü Native & UX İyileştirmeleri
+
+İki ajanlı derin hata ayıklama ve mimari inceleme turu sonucunda tüm platformlarda güvenlik, kararlılık ve ergonomi sertleştirildi:
+
+- **Fedora GTK4 / WebKit6 Native Deneyim:** İndirmeler için yerel GTK4 dosya kaydetme diyaloğu (`Gtk.FileDialog`) ve `Adw.ToastOverlay` üzerinden anlık masaüstü bildirimleri eklendi.
+- **Windows Frozen EXE & İndirme Düzeltmesi:** PyInstaller paketli `.exe` içinde izole Python kod çalıştırma harness'ı (`runner.py`) kararlı hâle getirildi; `pywebview` üzerinde `ALLOW_DOWNLOADS` etkinleştirilerek `.lunax.zip` / sıkıştırılmış dosya indirmeleri düzeltildi.
+- **Sıkı Sunucu Güvenliği (`Host` + Port-Sıkı `Origin` + Dinamik `lan_ips` + SSRF):** DNS rebinding'e karşı `Host` başlığı doğrulaması, yerel portlar arası çapraz erişimi engelleyen port-sıkı `Origin` denetimi, ağ değişimlerini izleyen dinamik `lan_ips` yenilemesi ve çalışma defteri URL kazıyıcısında iç ağ/loopback adreslerini engelleyen SSRF koruması (`url_blocked`) eklendi.
+- **`#token=` LAN Eşleştirme & Erişim Kodu Modalı:** Paylaşım bağlantıları sunucu loglarına ve Referer başlığına sızmayan `#token=` hash biçimine taşındı (eski `?token=` uyumlu + `replaceState` temizliği); `401` yanıtında açılan **Erişim Kodu** modalı ve opt-in **"Bu cihazda hatırla"** (`localStorage` + *Unut* düğmesi; varsayılan `sessionStorage`) eklendi.
+- **Pomodoro & Flashcard Akışı:** Pomodoro oturumları `session_id` ile tekilleştirildi (`deduplicated`) ve kapalı/arka plan sekme süre telafisi eklendi; Bilgi Kartlarında `Space` tuşu/filtre çakışmaları giderildi, `1`/`2`/`3` hızlı değerlendirme kısayolları ve deste ustalık özeti eklendi.
+- **390px Mobil Topbar / A11y & Dayanıklı Ayrıştırıcı + CI:** 390px dar ekranlarda yatay taşmayı önleyen responsive topbar ve erişilebilirlik iyileştirmeleri; bozuk Office/ZIP dosyalarında güvenli `file_corrupt` hata yönetimi; Node 24 uyumlu GitHub Actions eylemleri ve Gradle 429 hız sınırına karşı otomatik yeniden denemeli APK derlemesi.
+
 ## v3.1.1 Güvenlik Sertleştirmesi
 
 - **Origin allowlist:** CORS artık `*` değil. Yalnız yerel (`127.0.0.1`, `localhost`, `::1`), mobil WebView (`capacitor://localhost`, `ionic://localhost`, `http(s)://localhost`) ve `--lan` modunda sunucunun kendi LAN adresi:portu kabul edilir. Başka bir siteden gelen API isteği (ör. `https://evil.example`) ve Origin'siz `Sec-Fetch-Site: cross-site` istekleri `403` alır; ön kontrol (`OPTIONS`) de reddedilir.
@@ -59,13 +70,13 @@ Hazır paketleri [GitHub Releases](https://github.com/jagwey/kodlab/releases) sa
 
 | Platform | Paket | Özellik |
 | --- | --- | --- |
-| **Fedora Linux** *(Öncelikli)* | `lunax-note-3.1.1-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`lunax-note`), masaüstü ikonu, `/usr/bin/lunax-note-server`, `systemd --user` servisi ve opsiyonel `ghostscript` PDF sıkıştırma desteği |
-| **Windows 10/11** | `LunaxNote-Windows-x64.exe` | Tek dosyalık taşınabilir uygulama (WebView2 yerel pencere + Python arka ucu) |
+| **Fedora Linux** *(Öncelikli)* | `lunax-note-3.2.0-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`lunax-note`), native dosya kaydetme diyaloğu, `Adw.ToastOverlay`, `/usr/bin/lunax-note-server`, `systemd --user` servisi ve opsiyonel `ghostscript` PDF sıkıştırma desteği |
+| **Windows 10/11** | `LunaxNote-Windows-x64.exe` | Tek dosyalık taşınabilir uygulama (WebView2 yerel pencere + frozen Python arka ucu + indirme desteği) |
 | **Android** | `LunaxNote-Android.apk` | Çevrimdışı 12 soruluk Python Quiz + Flashcard, telefondan Gemini/Claude API ile test/kart üretimi ve aynı Wi-Fi'dan PC Lunax Note (`--lan`) bağlantısı |
 
 ### Fedora `.rpm` Kurulumu (Önerilen)
 ```bash
-sudo dnf install ./lunax-note-3.1.1-1.fc*.noarch.rpm
+sudo dnf install ./lunax-note-3.2.0-1.fc*.noarch.rpm
 lunax-note
 ```
 
@@ -83,7 +94,7 @@ bash packaging/fedora/build_rpm.sh   # Yerel .noarch.rpm paketi üret (dist/ alt
 
 | Dosya / Dizin | Sorumluluk |
 | --- | --- |
-| `server.py` | Yerel/LAN HTTP API (`3.1.1`), gzip/ZIP+Ghostscript sıkıştırma, `.pptx`/`.docx`/`.odt`/`.odp`/`.zip` ayrıştırıcı, `.lunax.zip` dışa/içe aktarma, `/api/analytics`, salt okunur `/usr/share/lunax-note` uyumu, Origin allowlist CORS + `--lan` token |
+| `server.py` | Yerel/LAN HTTP API (`3.2.0`), gzip/ZIP+Ghostscript sıkıştırma, dayanıklı `.pptx`/`.docx`/`.odt`/`.odp`/`.zip` ayrıştırıcı, `.lunax.zip` dışa/içe aktarma, `/api/analytics` + idempotent Pomodoro, `Host` + port-sıkı `Origin` + dinamik `lan_ips` + `--lan` token |
 | `providers.py` | Çoklu CLI (`claude`, `gemini`, `codex`, `agy`, özel) + HTTPS API (`gemini_api`, `claude_api`) + otomatik failover |
 | `credentials.py` | `0600` izinli yerel anahtar/GCP/OAuth deposu |
 | `notebooks.py` | NotebookLM tarzı çalışma defterleri, URL kazıyıcı, rehber/flashcard/sohbet + Google Discovery Engine API |

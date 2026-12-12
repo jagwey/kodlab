@@ -97,15 +97,15 @@
       </button>
 
       <nav class="view-nav" aria-label="Görünüm">
-        <button id="navStudioBtn" class="nav-pill" type="button" aria-pressed="true"><svg class="icon"><use href="#i-flask"/></svg><span class="lbl">Stüdyo</span></button>
-        <button id="navNotebooksBtn" class="nav-pill" type="button" aria-pressed="false"><svg class="icon"><use href="#i-notebook"/></svg><span class="lbl">Defterler</span><span id="navNotebooksCount" class="nav-count mono">0</span></button>
-        <button id="navAnalyticsBtn" class="nav-pill" type="button" aria-pressed="false"><svg class="icon"><use href="#i-chart"/></svg><span class="lbl">Analiz</span></button>
+        <button id="navStudioBtn" class="nav-pill" type="button" aria-pressed="true" aria-label="Stüdyo"><svg class="icon"><use href="#i-flask"/></svg><span class="lbl">Stüdyo</span></button>
+        <button id="navNotebooksBtn" class="nav-pill" type="button" aria-pressed="false" aria-label="Defterler"><svg class="icon"><use href="#i-notebook"/></svg><span class="lbl">Defterler</span><span id="navNotebooksCount" class="nav-count mono">0</span></button>
+        <button id="navAnalyticsBtn" class="nav-pill" type="button" aria-pressed="false" aria-label="Analiz"><svg class="icon"><use href="#i-chart"/></svg><span class="lbl">Analiz</span></button>
       </nav>
 
       <span class="topbar-spacer"></span>
 
       <div class="pomo-wrap">
-        <button id="pomodoroPill" class="pill pomo-pill" type="button" aria-expanded="false" aria-haspopup="dialog" title="Pomodoro Odak Zamanlayıcısı">
+        <button id="pomodoroPill" class="pill pomo-pill" type="button" aria-expanded="false" aria-haspopup="dialog" title="Pomodoro Odak Zamanlayıcısı" aria-label="Pomodoro zamanlayıcı">
           <span id="pomodoroDot" class="status-dot off"></span>
           <svg class="icon"><use href="#i-timer"/></svg>
           <span id="pomodoroTime" class="mono">25:00</span>
@@ -134,7 +134,7 @@
         <span id="globalPoints" class="mono">0p</span>
       </div>
 
-      <button id="providersPill" class="pill ai-pill" type="button" title="AI CLI bağlantıları">
+      <button id="providersPill" class="pill ai-pill" type="button" title="AI CLI bağlantıları" aria-label="AI bağlantıları">
         <span id="providersDot" class="status-dot"></span>
         <span class="lbl">AI Bağlantıları</span>
         <span id="providersLabel" class="ai-pill-provider mono">…</span>
@@ -462,7 +462,8 @@
               <div id="gutter" class="gutter mono" aria-hidden="true"><div id="gutterLines" class="gutter-lines"></div></div>
               <div class="code-area">
                 <pre id="highlight" class="code-layer code-highlight" aria-hidden="true"><code id="highlightCode"></code></pre>
-                <textarea id="codeInput" class="code-layer code-input" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Python kod editörü"></textarea>
+                <textarea id="codeInput" aria-describedby="codeInputHint" class="code-layer code-input" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Python kod editörü"></textarea>
+                <span id="codeInputHint" class="sr-only">Tab girinti ekler. Editörden çıkmak için Esc, ardından Tab tuşuna bas.</span>
               </div>
             </div>
           </div>
@@ -787,6 +788,16 @@
                   <svg class="icon icon-lg dim"><use href="#i-cards"/></svg>
                   <p>Henüz flashcard yok. Kaynaklarını ekleyip <strong>Flashcard Üret</strong>'e tıkla.</p>
                 </div>
+                <div id="nbFcDone" class="fc-done" hidden>
+                  <svg class="icon icon-lg accent"><use href="#i-trophy"/></svg>
+                  <h3 class="fc-done-title">Deste bitti</h3>
+                  <p class="muted small">Bu filtredeki kartların hepsini değerlendirdin.</p>
+                  <div id="nbFcDoneStats" class="fc-done-stats" aria-live="polite"></div>
+                  <div class="fc-done-actions">
+                    <button id="nbFcRestartBtn" class="btn btn-primary" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Baştan başla</button>
+                    <button id="nbFcHardOnlyBtn" class="btn btn-outline-danger" type="button" hidden><svg class="icon"><use href="#i-reset"/></svg>Yalnız zor kartlar</button>
+                  </div>
+                </div>
                 <div id="nbFcDeck" class="fc-deck" hidden>
                   <div class="fc-meta-row">
                     <span id="nbFcTopic" class="tag tag-violet"></span>
@@ -818,7 +829,7 @@
                     <button id="nbFcNextBtn" class="btn btn-ghost" type="button">Sonraki<svg class="icon"><use href="#i-right"/></svg></button>
                   </div>
                   <div id="nbFcDots" class="fc-dots" aria-label="Kartlar"></div>
-                  <p class="muted small fc-keys">Kısayollar: <kbd>Boşluk</kbd> çevir · <kbd>←</kbd>/<kbd>→</kbd> önceki/sonraki</p>
+                  <p class="muted small fc-keys">Kısayollar: <kbd>Boşluk</kbd> çevir · <kbd>←</kbd>/<kbd>→</kbd> önceki/sonraki · çevrilmiş kartta <kbd>1</kbd> zor, <kbd>2</kbd> orta, <kbd>3</kbd> biliyorum</p>
                 </div>
               </section>
 
@@ -887,7 +898,7 @@
               <h3><svg class="icon accent"><use href="#i-chart"/></svg>Son 7 Gün Aktivite</h3>
               <span class="muted small">Çözülen soru &amp; odak dk</span>
             </div>
-            <div id="analyticsChart" class="analytics-chart">
+            <div id="analyticsChart" class="analytics-chart" role="img" aria-label="Son 7 günün etkinlik grafiği yükleniyor">
               <div class="muted small">Veriler yükleniyor…</div>
             </div>
           </div>
@@ -1105,6 +1116,35 @@
         <button id="confirmCancel" class="btn btn-ghost" type="button">Vazgeç</button>
         <button id="confirmOk" class="btn btn-primary" type="button">Tamam</button>
       </footer>
+    </div>
+  </div>
+
+  <!-- ======================= LAN ERİŞİM KODU ======================= -->
+  <div id="lanAuthModal" class="modal-backdrop" hidden>
+    <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="lanAuthTitle" aria-describedby="lanAuthHelp">
+      <form id="lanAuthForm" novalidate>
+        <header class="modal-head">
+          <h2 id="lanAuthTitle"><svg class="icon accent"><use href="#i-key"/></svg>Erişim kodu gerekli</h2>
+          <button class="icon-btn" type="button" data-close="lanAuthModal" aria-label="Kapat"><svg class="icon"><use href="#i-close"/></svg></button>
+        </header>
+        <div class="modal-body lan-auth-body">
+          <p id="lanAuthMsg" class="callout callout-info lan-auth-msg" role="status" hidden></p>
+          <p id="lanAuthHelp" class="muted small">PC'deki Lunax Note penceresinde AI Bağlantıları → Yerel Ağ (LAN) kartından eşleştirme kodunu kopyala.</p>
+          <label class="field">
+            <span class="field-label">Eşleştirme kodu</span>
+            <input id="lanAuthTokenInput" class="input mono" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Kodu ya da bağlantının tamamını yapıştır" required />
+          </label>
+          <label class="check-row">
+            <input id="lanAuthRemember" type="checkbox" />
+            <span>Bu cihazda hatırla <span class="muted small">(kendi cihazınsa işaretle)</span></span>
+          </label>
+        </div>
+        <footer class="modal-foot">
+          <button id="lanAuthForgetBtn" class="btn btn-ghost" type="button"><svg class="icon"><use href="#i-x"/></svg>Unut / Temizle</button>
+          <span class="bar-spacer"></span>
+          <button id="lanAuthConnectBtn" class="btn btn-primary" type="submit"><svg class="icon"><use href="#i-check"/></svg>Bağlan</button>
+        </footer>
+      </form>
     </div>
   </div>
 

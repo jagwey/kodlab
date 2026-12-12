@@ -2298,3 +2298,54 @@ body.exam-on .topbar::after { background: linear-gradient(90deg, transparent, va
   .pomo-pill .icon { display: none; }
   .fc-grade-btns { flex-wrap: wrap; justify-content: center; }
 }
+
+/* ================= v3.2 · a11y yardımcıları, deste sonu, LAN kodu ================= */
+.sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0);
+  white-space: nowrap; border: 0;
+}
+.tag-flag {
+  display: inline-flex; align-items: center; gap: 4px;
+  color: #fde68a; background: var(--amber-soft);
+  border-color: rgba(245, 158, 11, 0.45);
+}
+.tag-flag .icon { width: 12px; height: 12px; }
+
+.callout-info { border-color: rgba(168, 85, 247, 0.35); background: var(--violet-soft); color: var(--text); font-size: 13px; }
+
+.fc-done {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  gap: 10px; padding: 28px 16px;
+  border: 1px solid var(--line); border-radius: 14px; background: rgba(255, 255, 255, 0.02);
+}
+.fc-done-title { margin: 0; font-size: 17px; }
+.fc-done-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: 100%; max-width: 420px; }
+.fc-done-stat { display: flex; flex-direction: column; gap: 2px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.fc-done-num { font-size: 20px; font-weight: 700; }
+.fc-done-lbl { font-size: 11.5px; color: var(--text-2); }
+.fc-done-stat.is-easy .fc-done-num { color: #86efac; }
+.fc-done-stat.is-medium .fc-done-num { color: #fde68a; }
+.fc-done-stat.is-hard .fc-done-num { color: #ff8ba3; }
+.fc-done-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+
+.lan-auth-body { display: flex; flex-direction: column; gap: 12px; }
+.lan-auth-msg { margin: 0; }
+.check-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.check-row input { width: 16px; height: 16px; accent-color: var(--crimson); flex: none; }
+.lan-forget-row { justify-content: flex-end; }
+
+/* Telefon: 390px genişlikte üst bar yatay taşmasın. */
+@media (max-width: 480px) {
+  .topbar { min-width: 0; gap: 4px; padding: 0 6px; }
+  .topbar > * { min-width: 0; }
+  #globalProgress { display: none; }
+  .nav-pill { padding: 0 8px; }
+  .nav-count { display: none; }
+  .pomo-pill { padding: 0 8px; }
+  #providersPill { flex: none; padding: 0 8px; }
+  #providersPill .lbl, #providersPill .ai-pill-provider { display: none; }
+  .fc-done-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

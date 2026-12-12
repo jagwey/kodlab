@@ -1,5 +1,5 @@
 Name:           lunax-note
-Version:        3.1.1
+Version:        3.2.0
 Release:        1%{?dist}
 Summary:        Lunax Note — Yerel AI Çalışma Defteri, Test Stüdyosu ve Python IDE
 
@@ -9,13 +9,16 @@ Source0:        %{name}-%{version}.tar.gz
 
 BuildArch:      noarch
 
+BuildRequires:  systemd-rpm-macros
 Requires:       python3 >= 3.10
 Requires:       python3-gobject
 Requires:       gtk4
 Requires:       libadwaita
 Requires:       webkitgtk6.0
 Requires:       poppler-utils
+Requires:       hicolor-icon-theme
 Recommends:     ghostscript
+Recommends:     adwaita-icon-theme
 
 %description
 Lunax Note, tamamen yerel çalışan NotebookLM tarzı çalışma defteri, yapay zekâ
@@ -105,6 +108,15 @@ Environment="PATH=%h/.local/bin:%h/.local/share/pnpm:/usr/local/bin:/usr/bin:/bi
 WantedBy=default.target
 EOF
 
+%post
+%systemd_user_post lunax-note.service
+
+%preun
+%systemd_user_preun lunax-note.service
+
+%postun
+%systemd_user_postun_with_restart lunax-note.service
+
 %files
 %license LICENSE
 %doc README.md
@@ -116,6 +128,14 @@ EOF
 %{_userunitdir}/lunax-note.service
 
 %changelog
+* Sun Dec 13 2026 Jagwey <jagwey@users.noreply.github.com> - 3.2.0-1
+- Masaüstü (Fedora): GTK4/WebKit6 native dosya kaydetme diyaloğu ve Adw.ToastOverlay bildirimleri
+- Masaüstü (Windows): Frozen PyInstaller EXE runner harness ve WebView2 ALLOW_DOWNLOADS düzeltmesi
+- Güvenlik: Host başlığı doğrulaması, port-sıkı Origin allowlist, dinamik LAN IP listesi ve URL SSRF koruması
+- LAN Eşleştirme: #token= paylaşım bağlantısı, 401 Erişim Kodu modalı ve opt-in "Bu cihazda hatırla" (+ Unut)
+- Çalışma & UX: Pomodoro session_id tekilleştirme + kapalı sekme telafisi, Flashcard Space/filtre düzeltmeleri + 1/2/3 kısayolları + deste özeti, 390px mobil topbar/a11y
+- Altyapı & CI: Dayanıklı ZIP/Office ayrıştırıcı, Node 22/24 uyumu ve Gradle 429 dirençli release boru hattı
+
 * Sat Dec 12 2026 Jagwey <jagwey@users.noreply.github.com> - 3.1.1-1
 - Güvenlik: CORS "*" kaldırıldı; yalnız yerel/WebView Origin'lerine izin verilir
 - Güvenlik: izin verilmeyen Origin ve çapraz site API istekleri 403 ile reddedilir

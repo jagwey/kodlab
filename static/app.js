@@ -191,7 +191,8 @@
     nbGuideMeta nbGuideError nbGuideLoading nbGuideElapsed nbGuideEmpty nbGuideBody nbPanelFlashcards
     nbFcCount nbFcGenBtn nbFcFilters nbFcMeta nbFcError nbFcLoading nbFcElapsed nbFcProgressWrap
     nbFcMasteryText nbFcMasteryBar nbFcEmpty nbFcDeck nbFcTopic nbFcStatusTag nbFcCounter nbFcCard
-    nbFcFront nbFcBack nbFcPrevBtn fcHardBtn fcMedBtn fcEasyBtn nbFcNextBtn nbFcDots nbPanelChat
+    nbFcFront nbFcBack nbFcPrevBtn fcHardBtn fcMedBtn fcEasyBtn nbFcNextBtn nbFcDots nbFcDone nbFcDoneStats
+    nbFcRestartBtn nbFcHardOnlyBtn nbPanelChat
     nbChatStarters nbChatMessages nbChatEmpty nbChatForm nbChatInput nbChatSendBtn
 
     analyticsView analyticsRefreshBtn statStreak statStreakSub statAccuracy statAccuracySub
@@ -210,6 +211,7 @@
     confirmModal confirmTitle confirmText confirmCancel confirmOk
     drawerBackdrop cheatsheetDrawer cheatsheetTitle cheatsheetTitleText cheatsheetRefresh
     cheatsheetClose cheatsheetBody toasts
+    lanAuthModal lanAuthMsg lanAuthForm lanAuthTokenInput lanAuthRemember lanAuthForgetBtn lanAuthConnectBtn
   `.trim().split(/\s+/);
 
   const D = {};
@@ -288,6 +290,10 @@
     nbTab: NB_TABS.includes(storedNbTab) ? storedNbTab : 'sources',
     nbFcIndex: 0,
     nbFcFlipped: false,
+    nbFcDone: false,
+    lanAuthOpenedAt: 0,
+    drawerOpener: null,
+    editorEscArmed: false,
     nbFcFilter: 'all',
     nbBusy: { source: false, guide: false, flashcards: false, chat: false, pack: false },
     nbTimers: { guide: null, flashcards: null, pack: null },
@@ -308,25 +314,84 @@
 
 
   /* ------------------------------------------------------------------ *
-   * v3.1.1 · LAN pairing token (?token=… → sessionStorage → X-Lunax-Token)
+   * v3.2 · LAN pairing token
+   *   #token=… / #ide&token=… (yeni) veya ?token=… (eski) → depolama → X-Lunax-Token
+   *   "Bu cihazda hatırla" → localStorage, aksi hâlde sessionStorage.
    * ------------------------------------------------------------------ */
   const LAN_TOKEN_KEY = 'lunax_lan_token';
-  (function captureLanTokenFromUrl() {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const t = (params.get('token') || '').trim();
-      if (t) {
-        sessionStorage.setItem(LAN_TOKEN_KEY, t);
-        params.delete('token');
-        const qs = params.toString();
-        history.replaceState(null, '', window.location.pathname + (qs ? `?${qs}` : '') + window.location.hash);
-      }
-    } catch { /* storage unavailable */ }
-  })();
+  const LAN_TOKEN_PERSIST_KEY = 'lunax_lan_token_persist';
+
+  function readStore(store, key) {
+    try { return (store.getItem(key) || '').trim(); } catch { return ''; }
+  }
 
   function getLanToken() {
-    try { return (sessionStorage.getItem(LAN_TOKEN_KEY) || '').trim(); } catch { return ''; }
+    return readStore(window.localStorage, LAN_TOKEN_PERSIST_KEY) || readStore(window.sessionStorage, LAN_TOKEN_KEY);
   }
+
+  function hasPersistedLanToken() {
+    return !!readStore(window.localStorage, LAN_TOKEN_PERSIST_KEY);
+  }
+
+  function setLanToken(token, remember) {
+    const t = String(token || '').trim();
+    try {
+      if (remember) {
+        localStorage.setItem(LAN_TOKEN_PERSIST_KEY, t);
+        sessionStorage.removeItem(LAN_TOKEN_KEY);
+      } else {
+        sessionStorage.setItem(LAN_TOKEN_KEY, t);
+        localStorage.removeItem(LAN_TOKEN_PERSIST_KEY);
+      }
+    } catch { /* storage unavailable */ }
+  }
+
+  function forgetLanToken() {
+    try { localStorage.removeItem(LAN_TOKEN_PERSIST_KEY); } catch { /* ignore */ }
+    try { sessionStorage.removeItem(LAN_TOKEN_KEY); } catch { /* ignore */ }
+  }
+
+  // Açılışta URL'deki token'ı yakala, adresten sil; görünüm hedefini (#ide, #notebooks…) koru.
+  const INITIAL_HASH_VIEW = (function captureLanTokenFromUrl() {
+    let token = '';
+    let view = '';
+    let search = window.location.search;
+    let hash = window.location.hash;
+    try {
+      const params = new URLSearchParams(search);
+      const qt = (params.get('token') || '').trim();
+      if (params.has('token')) {
+        params.delete('token');
+        const qs = params.toString();
+        search = qs ? `?${qs}` : '';
+      }
+      if (qt) token = qt;
+    } catch { /* ignore */ }
+    const rawHash = hash.replace(/^#/, '');
+    if (rawHash) {
+      const keep = [];
+      for (const part of rawHash.split('&')) {
+        if (!part) continue;
+        if (/^token=/i.test(part)) {
+          let v = part.slice(part.indexOf('=') + 1);
+          try { v = decodeURIComponent(v); } catch { /* keep raw */ }
+          if (v.trim()) token = v.trim();
+          continue;
+        }
+        keep.push(part);
+        if (!view && !part.includes('=')) view = part.toLowerCase();
+      }
+      hash = keep.length ? `#${keep.join('&')}` : '';
+    }
+    if (token) {
+      // Mevcut "hatırla" tercihi korunur: kalıcı token varsa onu günceller.
+      setLanToken(token, hasPersistedLanToken());
+    }
+    if (search !== window.location.search || hash !== window.location.hash) {
+      try { history.replaceState(null, '', window.location.pathname + search + hash); } catch { /* ignore */ }
+    }
+    return view;
+  })();
 
   function withLanToken(headers = {}) {
     const t = getLanToken();
@@ -357,6 +422,17 @@
     } catch (err) {
       if (err && err.name === 'AbortError') return { ok: false, aborted: true, error: 'İptal edildi.' };
       data = null;
+    }
+    if (res.status === 401) {
+      const code = data && typeof data === 'object' ? String(data.code || '') : '';
+      handleLanUnauthorized(code);
+      return {
+        ...(data && typeof data === 'object' && !Array.isArray(data) ? data : {}),
+        ok: false,
+        status: 401,
+        code: code || 'lan_token_required',
+        error: (data && data.error) || 'Bu cihazın erişim kodu yok veya geçersiz.',
+      };
     }
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
       return { ok: false, status: res.status, error: res.ok ? 'Sunucudan geçersiz yanıt geldi.' : `Sunucu hatası (HTTP ${res.status}).` };
@@ -418,6 +494,7 @@
     } catch (err) {
       return { ok: false, error: (err && err.message) || 'Dosya yüklenemedi.' };
     }
+    if (res.status === 401) handleLanUnauthorized('');
     let data = null;
     try {
       const text = await res.text();
@@ -453,12 +530,14 @@
     const a = h('a', { href: url, download: filename || 'lunax-export.zip', style: 'display:none' });
     document.body.append(a);
     a.click();
-    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
+    // Büyük dosyalarda tarayıcı indirmeyi geç başlatabilir; URL'yi erken iptal etme.
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 60000);
   }
 
   async function downloadUrl(url, fallbackFilename) {
     try {
       const res = await fetch(url, { headers: withLanToken({}) });
+      if (res.status === 401) handleLanUnauthorized('');
       if (!res.ok) {
         let errMsg = `İndirme başarısız (HTTP ${res.status}).`;
         try {
@@ -471,7 +550,7 @@
       const blob = await res.blob();
       const fname = filenameFromDisposition(res.headers.get('Content-Disposition'), fallbackFilename);
       triggerBlobDownload(blob, fname);
-      toast('success', 'İndirildi', fname, { timeout: 2600 });
+      toast('success', 'İndirme başlatıldı', fname, { timeout: 2600 });
       return true;
     } catch {
       toast('error', 'Sunucuya ulaşılamadı', 'Dosya indirilemedi.');
@@ -484,7 +563,7 @@
     const parts = [];
     if (Number(meta.slides) > 0) parts.push(`${fmtNum(meta.slides)} slayt`);
     if (Number(meta.pages) > 0) parts.push(`${fmtNum(meta.pages)} sayfa`);
-    const filesN = Number(meta.files || meta.file_count || meta.entries || 0);
+    const filesN = Number(meta.files_count ?? meta.file_count ?? (Array.isArray(meta.files) ? meta.files.length : (meta.entries ?? 0))) || 0;
     if (filesN > 0) parts.push(`${fmtNum(filesN)} dosya (.zip)`);
     if (Number(meta.sheets) > 0) parts.push(`${fmtNum(meta.sheets)} tablo`);
     if (!parts.length && Number(meta.paragraphs) > 0) parts.push(`${fmtNum(meta.paragraphs)} paragraf`);
@@ -609,22 +688,35 @@
     return dismiss;
   }
 
-  async function copyText(text) {
+  function legacyCopy(text) {
+    const prevFocus = document.activeElement;
+    const el = h('textarea', { style: 'position:fixed;left:-9999px;top:0;opacity:0', readonly: true, 'aria-hidden': 'true' });
+    el.value = String(text);
+    document.body.append(el);
+    let ok = false;
     try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        const ta = h('textarea', { style: 'position:fixed;left:-9999px;top:0', readonly: true });
-        ta.value = text;
-        document.body.append(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
-      }
-      toast('success', 'Kopyalandı', '', { timeout: 1600 });
-    } catch {
-      toast('error', 'Kopyalanamadı', 'Tarayıcı panoya erişime izin vermedi.');
+      el.focus({ preventScroll: true });
+      el.select();
+      el.setSelectionRange(0, el.value.length);
+      ok = !!document.execCommand('copy');
+    } catch { ok = false; }
+    el.remove();
+    if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
+      try { prevFocus.focus({ preventScroll: true }); } catch { /* ignore */ }
     }
+    return ok;
+  }
+
+  async function copyText(text) {
+    let ok = false;
+    // http:// LAN adreslerinde navigator.clipboard ya yoktur ya da reddeder → gizli textarea yedeği.
+    if (navigator.clipboard && window.isSecureContext) {
+      try { await navigator.clipboard.writeText(String(text)); ok = true; } catch { ok = false; }
+    }
+    if (!ok) ok = legacyCopy(text);
+    if (ok) toast('success', 'Kopyalandı', '', { timeout: 1600 });
+    else toast('error', 'Kopyalanamadı', 'Tarayıcı panoya erişime izin vermedi. Metni seçip elle kopyala.');
+    return ok;
   }
 
   /* ------------------------------------------------------------------ *
@@ -1007,6 +1099,8 @@
   function drawerOpen() { return D.cheatsheetDrawer.classList.contains('open'); }
 
   function openCheatsheet() {
+    const opener = document.activeElement;
+    state.drawerOpener = opener && opener !== document.body ? opener : D.cheatsheetBtn;
     D.drawerBackdrop.hidden = false;
     D.cheatsheetDrawer.classList.add('open');
     D.cheatsheetDrawer.setAttribute('aria-hidden', 'false');
@@ -1018,6 +1112,12 @@
     D.drawerBackdrop.hidden = true;
     D.cheatsheetDrawer.classList.remove('open');
     D.cheatsheetDrawer.setAttribute('aria-hidden', 'true');
+    const back = state.drawerOpener;
+    state.drawerOpener = null;
+    const target = back && back.isConnected && !back.closest('[hidden]') ? back : D.cheatsheetBtn;
+    if (target && typeof target.focus === 'function' && target.offsetParent !== null) {
+      target.focus({ preventScroll: true });
+    }
   }
 
   async function loadCheatsheet() {
@@ -1336,6 +1436,7 @@
       return;
     }
     clearLocalCode(id);
+    clearPackFlags(id);
     delete state.packCache[id];
     LS.del(K.activeQ(id));
     if (state.packId === id) { state.packId = null; state.pack = null; state.progress = {}; state.qid = null; }
@@ -1427,6 +1528,15 @@
     D.flagBtn.setAttribute('aria-pressed', flagged ? 'true' : 'false');
     const lbl = D.flagBtn.querySelector('.lbl');
     if (lbl) lbl.textContent = flagged ? 'İşaretlendi' : 'Sonra Bak';
+  }
+
+  function clearPackFlags(packId) {
+    const prefix = `${packId}/`;
+    let changed = false;
+    for (const key of Object.keys(state.flags || {})) {
+      if (key.startsWith(prefix)) { delete state.flags[key]; changed = true; }
+    }
+    if (changed) LS.setJSON(K.flags, state.flags);
   }
 
   function toggleCurrentFlag() {
@@ -2123,7 +2233,17 @@
     if (e.isComposing || e.keyCode === 229) return;
     const mod = e.ctrlKey || e.metaKey;
 
-    if (e.key === 'Enter' && mod) { e.preventDefault(); runTests(); return; }
+    // WCAG 2.1.2: Esc → sonraki Tab/Shift+Tab odağı editörden normal sırayla çıkarır.
+    if (e.key === 'Escape') { state.editorEscArmed = true; return; }
+    if (e.key === 'Tab' && state.editorEscArmed) { state.editorEscArmed = false; return; }
+    if (!['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key)) state.editorEscArmed = false;
+
+    if (e.key === 'Enter' && mod) {
+      e.preventDefault();
+      if (drawerOpen() || state.modalStack.length) return;
+      runTests();
+      return;
+    }
     if (e.key === 'Enter' && e.shiftKey && !e.altKey) { e.preventDefault(); runScratch(); return; }
     if (mod && !e.shiftKey && !e.altKey && (e.key === 's' || e.key === 'S')) {
       e.preventDefault();
@@ -2802,12 +2922,15 @@
           h('code', { class: 'inline-code' }, '--host 0.0.0.0'), ' ile başlat.'));
       return;
     }
-    const rows = urls.map((url) => {
-      const copyBtn = h('button', { class: 'icon-btn', type: 'button', title: 'Adresi kopyala', 'aria-label': `${url} kopyala` }, icon('copy'));
+    const rows = urls.map((rawUrl) => {
+      const base = String(rawUrl).replace(/\/+$/, '');
+      // Token hash'te taşınır: sunucu loglarına ve Referer başlığına düşmez.
+      const url = r.lan_token ? `${base}/#token=${encodeURIComponent(String(r.lan_token))}` : base;
+      const copyBtn = h('button', { class: 'icon-btn', type: 'button', title: 'Bağlantıyı kopyala', 'aria-label': `${base} bağlantısını kopyala` }, icon('copy'));
       copyBtn.addEventListener('click', () => copyText(url));
       return h('div', { class: 'lan-url-row' },
         icon('wifi', 'icon dim'),
-        h('a', { class: 'mono', href: url, target: '_blank', rel: 'noopener noreferrer', title: url }, url),
+        h('a', { class: 'mono', href: url, target: '_blank', rel: 'noopener noreferrer', title: r.lan_token ? `${base} (eşleştirme kodu dahil)` : base }, base),
         copyBtn);
     });
     if (r.lan_mode && r.lan_token) {
@@ -2819,6 +2942,15 @@
         h('span', { class: 'muted small' }, 'LAN Eşleştirme Token\'ı:'),
         h('code', { class: 'mono', title: 'Telefondaki uygulamaya bu token\'ı gir' }, token),
         tokenBtn));
+    }
+    if (getLanToken()) {
+      const forgetBtn = h('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, icon('x'), 'Bu cihazdaki erişim kodunu unut');
+      forgetBtn.addEventListener('click', () => {
+        forgetLanToken();
+        toast('info', 'Erişim kodu silindi', 'Bu cihaz bir sonraki istekte kodu yeniden soracak.', { timeout: 3200 });
+        forgetBtn.remove();
+      });
+      rows.push(h('div', { class: 'lan-url-row lan-forget-row' }, forgetBtn));
     }
     D.lanUrlsList.replaceChildren(...rows);
   }
@@ -3421,7 +3553,11 @@
           h('span', { class: 'bd-title' }, `${i + 1}. ${it.title}`),
           h('span', { class: 'bd-tags' },
             h('span', { class: `tag ${it.type === 'mcq' ? 'tag-violet' : 'tag-amber'}` }, it.type === 'mcq' ? 'MCQ' : 'Kod'),
-            it.topic ? h('span', { class: 'tag tag-muted' }, it.topic) : null),
+            it.topic ? h('span', { class: 'tag tag-muted' }, it.topic) : null,
+            isQuestionFlagged(rep.packId, it.id)
+              ? h('span', { class: 'tag tag-flag', title: 'Sonra bakmak için işaretlendi' },
+                icon('flag'), h('span', { class: 'sr-only' }, 'İşaretli'))
+              : null),
           sub),
         h('span', { class: 'bd-pts mono' }, `${it.earned}/${it.points}p`));
       b.addEventListener('click', () => jumpToQuestion(it.id));
@@ -3692,6 +3828,7 @@
     state.activeNotebook = r.notebook;
     state.nbFcIndex = 0;
     state.nbFcFlipped = false;
+    state.nbFcDone = false;
     D.nbPackError.hidden = true;
     D.nbGuideError.hidden = true;
     D.nbFcError.hidden = true;
@@ -4174,7 +4311,35 @@
     state.nbFcFilter = f;
     state.nbFcIndex = 0;
     state.nbFcFlipped = false;
+    state.nbFcDone = false;
     renderNbFlashcards();
+  }
+
+  function restartFlashcardDeck() {
+    state.nbFcIndex = 0;
+    state.nbFcFlipped = false;
+    state.nbFcDone = false;
+    renderNbFlashcards();
+    if (!D.nbFcDeck.hidden) D.nbFcCard.focus({ preventScroll: true });
+  }
+
+  function renderNbFcDoneSummary(all) {
+    const counts = { easy: 0, medium: 0, hard: 0, pending: 0 };
+    for (const c of all) {
+      const cc = cardConfidence(c);
+      if (cc === 'easy' || cc === 'medium' || cc === 'hard') counts[cc]++;
+      else counts.pending++;
+    }
+    const stat = (cls, label, n) => h('div', { class: `fc-done-stat ${cls}` },
+      h('span', { class: 'fc-done-num mono' }, String(n)),
+      h('span', { class: 'fc-done-lbl' }, label));
+    D.nbFcDoneStats.replaceChildren(
+      stat('is-easy', 'Biliyorum', counts.easy),
+      stat('is-medium', 'Orta', counts.medium),
+      stat('is-hard', 'Zor', counts.hard),
+      stat('is-pending', 'Bekliyor', counts.pending),
+    );
+    D.nbFcHardOnlyBtn.hidden = !counts.hard || state.nbFcFilter === 'hard';
   }
 
   function renderNbFlashcards() {
@@ -4193,6 +4358,14 @@
     D.nbFcMasteryBar.style.width = `${pct}%`;
 
     const cards = visibleNbFlashcards();
+    if (!cards.length) state.nbFcDone = false;
+    D.nbFcDone.hidden = !(state.nbFcDone && cards.length);
+    if (state.nbFcDone && cards.length) {
+      D.nbFcDeck.hidden = true;
+      D.nbFcEmpty.hidden = true;
+      renderNbFcDoneSummary(all);
+      return;
+    }
     if (!cards.length) {
       D.nbFcDeck.hidden = true;
       D.nbFcEmpty.hidden = state.nbBusy.flashcards;
@@ -4250,14 +4423,18 @@
     D.nbFcDots.replaceChildren(...cards.map((c, idx) => {
       const cc = cardConfidence(c);
       const cls = `fc-dot${cc === 'easy' ? ' mastered' : cc === 'hard' ? ' is-hard' : cc === 'medium' ? ' is-medium' : ''}${idx === state.nbFcIndex ? ' active' : ''}`;
+      const confLabel = cc === 'easy' ? 'biliyorum' : cc === 'hard' ? 'zor' : cc === 'medium' ? 'orta' : 'bekliyor';
       const b = h('button', {
         type: 'button',
         class: cls,
         title: `Kart ${idx + 1}${c.topic ? ` · ${c.topic}` : ''}`,
+        'aria-label': `Kart ${idx + 1} (${confLabel})${c.topic ? `, ${c.topic}` : ''}`,
+        'aria-current': idx === state.nbFcIndex ? 'true' : null,
       }, String(idx + 1));
       b.addEventListener('click', () => {
         state.nbFcIndex = idx;
         state.nbFcFlipped = false;
+        state.nbFcDone = false;
         renderNbFlashcards();
       });
       return b;
@@ -4265,7 +4442,7 @@
   }
 
   function flipFlashcard() {
-    if (!visibleNbFlashcards().length) return;
+    if (state.nbFcDone || !visibleNbFlashcards().length) return;
     state.nbFcFlipped = !state.nbFcFlipped;
     D.nbFcCard.classList.toggle('is-flipped', state.nbFcFlipped);
   }
@@ -4273,6 +4450,14 @@
   function stepFlashcard(delta) {
     const cards = visibleNbFlashcards();
     if (!cards.length) return;
+    if (state.nbFcDone) {
+      // Özetten geri dönüş: son karta (←) ya da başa (→).
+      state.nbFcDone = false;
+      state.nbFcIndex = delta < 0 ? cards.length - 1 : 0;
+      state.nbFcFlipped = false;
+      renderNbFlashcards();
+      return;
+    }
     const next = clamp(state.nbFcIndex + delta, 0, cards.length - 1);
     if (next === state.nbFcIndex) return;
     state.nbFcIndex = next;
@@ -4282,22 +4467,38 @@
 
   async function setFlashcardConfidence(confidence) {
     const nb = state.activeNotebook;
+    if (state.nbFcDone) return;
     const cards = visibleNbFlashcards();
-    const card = cards[state.nbFcIndex];
+    const idx = state.nbFcIndex;
+    const card = cards[idx];
     if (!nb || !card) return;
     const mastered = confidence === 'easy';
     const prevMastered = !!card.mastered;
     const prevConf = card.confidence;
+    const prevIndex = idx;
 
     card.mastered = mastered;
     card.confidence = confidence;
-    const wasLast = state.nbFcIndex >= cards.length - 1;
-    if (state.nbFcFilter === 'all' && !wasLast) {
-      state.nbFcIndex++;
+    // Filtre (bekleyen / zor / öğrenilen) kartı listeden düşürebilir: listeyi yeniden hesapla.
+    const after = visibleNbFlashcards();
+    const stillListed = after.includes(card);
+    const wasLast = idx >= cards.length - 1;
+    if (!after.length) {
+      state.nbFcIndex = 0;
+    } else if (wasLast) {
+      // Son kart değerlendirildi → deste bitiş özeti.
+      state.nbFcDone = true;
+      state.nbFcIndex = Math.min(idx, after.length - 1);
+    } else if (stillListed) {
+      state.nbFcIndex = Math.min(idx + 1, after.length - 1);
+    } else {
+      // Kart listeden düştü: aynı indekste yeni kart durur.
+      state.nbFcIndex = Math.min(idx, after.length - 1);
     }
     state.nbFcFlipped = false;
     syncActiveNotebookIntoList();
     renderActiveNotebook();
+    if (state.nbFcDone && !D.nbFcDone.hidden) D.nbFcRestartBtn.focus({ preventScroll: true });
 
     const r = await api(`/api/notebooks/${encodeURIComponent(nb.id)}/flashcards/${encodeURIComponent(card.id)}`, {
       method: 'POST',
@@ -4306,6 +4507,9 @@
     if (!r.ok) {
       card.mastered = prevMastered;
       card.confidence = prevConf;
+      state.nbFcDone = false;
+      const back = visibleNbFlashcards().indexOf(card);
+      state.nbFcIndex = back >= 0 ? back : prevIndex;
       syncActiveNotebookIntoList();
       renderActiveNotebook();
       toast('error', 'Kart durumu kaydedilemedi', r.error || '');
@@ -4358,6 +4562,7 @@
       state.activeNotebook.flashcards = r.flashcards;
       state.nbFcIndex = 0;
       state.nbFcFlipped = false;
+      state.nbFcDone = false;
       state.nbFcFilter = 'all';
       syncActiveNotebookIntoList();
       renderActiveNotebook();
@@ -4578,9 +4783,17 @@
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false;
     if (!visibleNbFlashcards().length) return false;
+    // Kartın kendi keydown dinleyicisi Space/Enter'ı zaten işler (çift çevirme olmasın).
+    if (t === D.nbFcCard && (e.code === 'Space' || e.key === ' ' || e.key === 'Enter')) return false;
 
+    if (!state.nbFcDone && state.nbFcFlipped && !e.shiftKey && (e.key === '1' || e.key === '2' || e.key === '3')) {
+      e.preventDefault();
+      setFlashcardConfidence(e.key === '1' ? 'hard' : e.key === '2' ? 'medium' : 'easy');
+      return true;
+    }
     if (e.code === 'Space' || e.key === ' ') {
-      if (t && t.closest && t.closest('button') && t !== D.nbFcCard) return false;
+      if (t && t.closest && t.closest('button')) return false;
+      if (state.nbFcDone) return false;
       e.preventDefault();
       flipFlashcard();
       return true;
@@ -4621,6 +4834,23 @@
     LS.setJSON(K.pomodoro, state.pomodoro);
   }
 
+  // Sunucu deseni: [A-Za-z0-9_-]{8,64}. http:// LAN'da crypto.randomUUID yoktur → getRandomValues.
+  function makeSessionId() {
+    try {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+    } catch { /* insecure context */ }
+    try {
+      const bytes = new Uint8Array(16);
+      window.crypto.getRandomValues(bytes);
+      return `pomo_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+    } catch { /* very old browser */ }
+    return `pomo_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+  }
+
+  function validSessionId(v) {
+    return typeof v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(v);
+  }
+
   function setPomodoroPopover(open) {
     state.pomoOpen = !!open;
     D.pomodoroPopover.hidden = !state.pomoOpen;
@@ -4630,6 +4860,8 @@
   function renderPomodoro() {
     const p = state.pomodoro;
     D.pomodoroTime.textContent = fmtClock(p.remainingSec);
+    D.pomodoroPill.setAttribute('aria-label',
+      `Pomodoro zamanlayıcı: ${p.isBreak ? 'mola' : 'odak'}, ${fmtClock(p.remainingSec)} ${p.running ? 'çalışıyor' : 'durdu'}`);
     D.pomodoroPill.classList.toggle('is-running', !!p.running);
     D.pomodoroPill.classList.toggle('is-break', !!p.isBreak);
     D.pomodoroDot.className = `status-dot ${p.running ? (p.isBreak ? 'warn' : 'ok') : 'off'}`;
@@ -4648,8 +4880,12 @@
     state.pomoTimer = null;
     const mins = Number(state.pomodoro.modeMins) || 25;
     const wasBreak = !!state.pomodoro.isBreak;
+    const prevEnd = Number(state.pomodoro.endTs) || Date.now();
+    // Eski kayıtlarda sessionId yok: bitiş zamanından deterministik id → sekmeler arası tekilleşir.
+    const sessionId = validSessionId(state.pomodoro.sessionId) ? state.pomodoro.sessionId : `pomo_legacy_${Math.round(prevEnd)}`;
     state.pomodoro.running = false;
     state.pomodoro.endTs = null;
+    state.pomodoro.sessionId = null;
     state.pomodoro.remainingSec = mins * 60;
     savePomodoroState();
     renderPomodoro();
@@ -4660,7 +4896,7 @@
       return;
     }
     toast('celebrate', `Odak seansı tamamlandı! +${mins} dk Analiz'e eklendi`, '', { timeout: 5500 });
-    const r = await api('/api/analytics/focus', { method: 'POST', body: { minutes: mins } });
+    const r = await api('/api/analytics/focus', { method: 'POST', body: { minutes: mins, session_id: sessionId } });
     if (r.ok && r.analytics) {
       state.analytics = r.analytics;
       if (state.view === 'analytics') renderAnalytics(r.analytics);
@@ -4697,6 +4933,7 @@
       remainingSec: m * 60,
       running: false,
       endTs: null,
+      sessionId: null,
     };
     savePomodoroState();
     renderPomodoro();
@@ -4716,6 +4953,8 @@
       p.remainingSec = sec;
       p.running = true;
       p.endTs = Date.now() + sec * 1000;
+      // Duraklat/devam aynı seansı sürdürür; yeni seans yeni id alır.
+      if (!p.isBreak && !validSessionId(p.sessionId)) p.sessionId = makeSessionId();
       startPomodoroLoop();
     }
     savePomodoroState();
@@ -4727,6 +4966,7 @@
     state.pomoTimer = null;
     state.pomodoro.running = false;
     state.pomodoro.endTs = null;
+    state.pomodoro.sessionId = null;
     state.pomodoro.remainingSec = (state.pomodoro.modeMins || 25) * 60;
     savePomodoroState();
     renderPomodoro();
@@ -4740,12 +4980,17 @@
       let remainingSec = Number.isFinite(Number(saved.remainingSec)) ? Math.max(0, Math.floor(Number(saved.remainingSec))) : modeMins * 60;
       let running = !!saved.running;
       let endTs = Number(saved.endTs) || null;
+      const sessionId = validSessionId(saved.sessionId) ? saved.sessionId : null;
+      let missedFocus = false;
       if (running && endTs) {
         const left = Math.ceil((endTs - Date.now()) / 1000);
         if (left > 0) {
           remainingSec = left;
+        } else if (!isBreak) {
+          // Odak seansı sekme kapalıyken bitti: dakikaları kaybetme, şimdi kaydet.
+          // (Aynı session_id ile sunucu çoklu sekmeyi tekilleştirir.)
+          missedFocus = true;
         } else {
-          // Session elapsed while tab was closed: reset cleanly without re-firing stale completion.
           running = false;
           endTs = null;
           remainingSec = modeMins * 60;
@@ -4754,7 +4999,11 @@
         running = false;
         endTs = null;
       }
-      state.pomodoro = { modeMins, isBreak, remainingSec, running, endTs };
+      state.pomodoro = { modeMins, isBreak, remainingSec: missedFocus ? 0 : remainingSec, running, endTs, sessionId: running ? sessionId : null };
+      if (missedFocus) {
+        completePomodoro();
+        return;
+      }
       savePomodoroState();
     }
     renderPomodoro();
@@ -4782,6 +5031,7 @@
     state.analyticsLoading = false;
     D.analyticsRefreshBtn.disabled = false;
     if (!r.ok) {
+      D.analyticsChart.setAttribute('aria-label', 'Son 7 gün grafiği yüklenemedi.');
       D.analyticsChart.replaceChildren(h('div', { class: 'callout callout-error' }, r.error || 'Analiz verileri alınamadı.'));
       return;
     }
@@ -4815,8 +5065,13 @@
     // 7-day bar chart
     const days = Array.isArray(data.last_7_days) ? data.last_7_days : [];
     if (!days.length) {
+      D.analyticsChart.setAttribute('aria-label', 'Son 7 gün: henüz aktivite verisi yok.');
       D.analyticsChart.replaceChildren(h('div', { class: 'muted small' }, 'Henüz 7 günlük aktivite verisi yok.'));
     } else {
+      const sumSolved = days.reduce((a, d) => a + (Number(d.solved) || 0), 0);
+      const sumFocus = days.reduce((a, d) => a + (Number(d.focus_minutes) || 0), 0);
+      const perDay = days.map((d) => `${d.label || d.date || '—'}: ${Number(d.solved) || 0} soru, ${Number(d.focus_minutes) || 0} dk`).join('; ');
+      D.analyticsChart.setAttribute('aria-label', `Son 7 gün: toplam ${sumSolved} soru çözüldü, ${sumFocus} dakika odak. ${perDay}.`);
       const maxSolved = Math.max(1, ...days.map((d) => Number(d.solved) || 0));
       D.analyticsChart.replaceChildren(...days.map((d) => {
         const solved = Number(d.solved) || 0;
@@ -4954,6 +5209,7 @@
     // editor
     ta.addEventListener('input', onEditorInput);
     ta.addEventListener('keydown', onEditorKeydown);
+    ta.addEventListener('blur', () => { state.editorEscArmed = false; });
     ta.addEventListener('scroll', syncScroll, { passive: true });
     document.addEventListener('selectionchange', () => {
       if (document.activeElement === ta) updateActiveLine();
@@ -4990,6 +5246,14 @@
         if (e.target === bd && downOnBackdrop) closeModal(bd.id);
         downOnBackdrop = false;
       });
+    });
+    D.lanAuthForm.addEventListener('submit', submitLanAuth);
+    D.lanAuthForgetBtn.addEventListener('click', () => {
+      forgetLanToken();
+      D.lanAuthTokenInput.value = '';
+      D.lanAuthRemember.checked = false;
+      setLanAuthMsg('Kayıtlı erişim kodu bu cihazdan silindi.', 'info');
+      D.lanAuthTokenInput.focus();
     });
     D.confirmOk.addEventListener('click', confirmAccept);
     D.confirmCancel.addEventListener('click', () => closeModal('confirmModal'));
@@ -5115,7 +5379,16 @@
     });
     D.nbFcCard.addEventListener('click', flipFlashcard);
     D.nbFcCard.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flipFlashcard(); }
+      if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
+        e.preventDefault();
+        e.stopPropagation(); // global onNotebooksKeydown ikinci kez çevirmesin
+        if (!e.repeat) flipFlashcard();
+      }
+    });
+    D.nbFcRestartBtn.addEventListener('click', restartFlashcardDeck);
+    D.nbFcHardOnlyBtn.addEventListener('click', () => {
+      setNbFcFilter('hard');
+      if (!D.nbFcDeck.hidden) D.nbFcCard.focus({ preventScroll: true });
     });
     D.nbFcPrevBtn.addEventListener('click', () => stepFlashcard(-1));
     D.nbFcNextBtn.addEventListener('click', () => stepFlashcard(1));
@@ -5194,6 +5467,7 @@
         return;
       }
       if (state.view !== 'player') return;
+      if (drawerOpen()) return; // Hızlı Özet açıkken arka planda test/gezinme tetiklenmesin
       const mod = e.ctrlKey || e.metaKey;
       const q = currentQuestion();
       if (e.key === 'Enter' && mod && e.target !== ta && e.target !== D.scratchExtra) {
@@ -5208,10 +5482,67 @@
       onMcqKeydown(e);
     });
 
+    window.addEventListener('hashchange', () => {
+      const v = window.location.hash.replace(/^#/, '').split('&')[0].toLowerCase();
+      if (v) openDeepLinkView(v);
+    });
+
     window.addEventListener('beforeunload', flushSaveOnUnload);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushSave();
     });
+  }
+
+  /* ------------------------------------------------------------------ *
+   * v3.2 · 401 "Erişim Kodu" modalı (LAN istemcileri)
+   * ------------------------------------------------------------------ */
+  function setLanAuthMsg(text, kind = 'info') {
+    D.lanAuthMsg.textContent = text || '';
+    D.lanAuthMsg.hidden = !text;
+    D.lanAuthMsg.className = `callout ${kind === 'error' ? 'callout-error' : 'callout-info'} lan-auth-msg`;
+  }
+
+  function handleLanUnauthorized(code) {
+    if (!D.lanAuthModal) return;
+    if (!D.lanAuthModal.hidden) return; // aynı anda gelen 401'ler → tek modal
+    // Kullanıcı az önce kapattıysa her istekte tekrar açıp rahatsız etme.
+    if (state.lanAuthOpenedAt && Date.now() - state.lanAuthOpenedAt < 8000) return;
+    state.lanAuthOpenedAt = Date.now();
+    const had = !!getLanToken();
+    const invalid = code === 'lan_token_invalid' || (had && code !== 'lan_token_required');
+    setLanAuthMsg(invalid
+      ? 'Kayıtlı erişim kodu geçersiz ya da değişmiş. Yeni kodu gir.'
+      : 'Bu cihazdan bağlanmak için erişim kodu gerekiyor.', invalid ? 'error' : 'info');
+    D.lanAuthTokenInput.value = '';
+    D.lanAuthRemember.checked = hasPersistedLanToken();
+    D.lanAuthForgetBtn.hidden = !had;
+    openModal('lanAuthModal');
+  }
+
+  function submitLanAuth(e) {
+    if (e) e.preventDefault();
+    const raw = D.lanAuthTokenInput.value.trim();
+    // Kullanıcı tüm linki yapıştırdıysa (…#token=XYZ) yalnız kodu al.
+    const m = raw.match(/[#&?]token=([^&#\s]+)/i);
+    let token = m ? m[1] : raw;
+    try { token = decodeURIComponent(token); } catch { /* keep raw */ }
+    token = token.trim();
+    if (!token) {
+      setLanAuthMsg('Erişim kodunu yapıştır.', 'error');
+      D.lanAuthTokenInput.focus();
+      return;
+    }
+    setLanToken(token, D.lanAuthRemember.checked);
+    D.lanAuthConnectBtn.disabled = true;
+    closeModal('lanAuthModal', { force: true });
+    toast('success', 'Erişim kodu kaydedildi', 'Sayfa yenileniyor…', { timeout: 1500 });
+    setTimeout(() => window.location.reload(), 350);
+  }
+
+  function openDeepLinkView(v) {
+    if (v === 'notebooks' || v === 'defterler') goNotebooks();
+    else if (v === 'analytics' || v === 'analiz') goAnalytics();
+    else if (v === 'ide' || v === 'studio' || v === 'studyo') goStudio();
   }
 
   /* ------------------------------------------------------------------ *
@@ -5261,8 +5592,9 @@
         startExamTimer();
         toast('info', 'Sınav sürüyor', `"${savedExam.packTitle || 'Paket'}" sınavına kaldığın yerden devam ediyorsun.`, { timeout: 4000 });
       }
-    } else if (savedExam) {
-      LS.del(K.exam);
+    } else {
+      if (savedExam) LS.del(K.exam);
+      if (INITIAL_HASH_VIEW) openDeepLinkView(INITIAL_HASH_VIEW);
     }
     prefetchPackDetails();
   }

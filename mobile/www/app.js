@@ -4,7 +4,7 @@
 
 (function () {
   // ---------------------------------------------------------------- sabitler
-  var VERSION = "3.1.1";
+  var VERSION = "3.2.0";
   var GEMINI_MODEL = "gemini-2.5-flash";
   var CLAUDE_MODEL = "claude-sonnet-4-6";
   var MAX_NOTES = 30000;
@@ -736,7 +736,7 @@
       renderQuizList();
       renderDeckList();
       refreshDataSummary();
-    }).catch(function (e) { setStatus(st, e.message, "err"); });
+    }).catch(function (e) { setStatus(st, pcErrMsg(e), "err"); });
   }
 
   function pcNotebooks() {
@@ -749,7 +749,7 @@
       setStatus(st, nbs.length + " not defteri. Düzenlemek için PC Studio'da açılır.", "ok");
       nbs.forEach(function (nb) {
         var t = str(nb.title || nb.name || nb.id) || "Not defteri";
-        list.appendChild(h("button", { class: "item", type: "button", onclick: function () { openPc("/"); } },
+        list.appendChild(h("button", { class: "item", type: "button", onclick: function () { openPc("/#notebooks"); } },
           h("div", { class: "body" }, h("div", { class: "title", text: t }),
             h("div", { class: "meta", text: str(nb.updated || nb.modified || nb.description).slice(0, 80) })),
           h("span", { class: "chev", "aria-hidden": "true", text: "↗" })));
@@ -766,10 +766,14 @@
     var url = base + path;
     var token = pcToken();
     if (token) {
+      // Token hash'te taşınır (sunucu loglarına / Referer'a düşmez); mevcut hash korunur:
+      // "/" → "/#token=…", "/#ide" → "/#ide&token=…".
       var hashAt = url.indexOf("#");
-      var hash = hashAt >= 0 ? url.slice(hashAt) : "";
+      var hash = hashAt >= 0 ? url.slice(hashAt + 1) : "";
       var noHash = hashAt >= 0 ? url.slice(0, hashAt) : url;
-      url = noHash + (noHash.indexOf("?") >= 0 ? "&" : "?") + "token=" + encodeURIComponent(token) + hash;
+      var parts = hash.split("&").filter(function (p) { return p && p.indexOf("token=") !== 0; });
+      parts.push("token=" + encodeURIComponent(token));
+      url = noHash + "#" + parts.join("&");
     }
     // Capacitor'da harici adres sistem tarayıcısında açılır; tarayıcıda yeni sekme.
     var w = null;

@@ -16,6 +16,7 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -28,7 +29,7 @@ import zlib
 from datetime import date, datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
@@ -42,7 +43,7 @@ import providers  # noqa: E402
 import runner  # noqa: E402
 
 APP_NAME = "Lunax Note"
-APP_VERSION = "3.1.1"
+APP_VERSION = "3.2.0"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 MAX_BODY = 32 * 1024 * 1024
@@ -50,7 +51,19 @@ MAX_RAW_UPLOAD = 150 * 1024 * 1024
 MAX_DECOMPRESSED_BYTES = 200 * 1024 * 1024
 MAX_ZIP_FILES = 50
 MAX_ZIP_TOTAL_BYTES = 120 * 1024 * 1024
+MAX_PPTX_TOTAL_BYTES = 50 * 1024 * 1024
 MAX_BUNDLE_JSON_BYTES = 50 * 1024 * 1024
+_ZIP_EXC = (
+    zipfile.BadZipFile,
+    zipfile.LargeZipFile,
+    RuntimeError,
+    zlib.error,
+    EOFError,
+    NotImplementedError,
+    OSError,
+)
+_LOG_TOKEN_RE = re.compile(r"(\btoken=)[^&\s\"']+", re.IGNORECASE)
+FOCUS_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 _ZIP_ALLOWED_EXTS = frozenset({
     ".pdf", ".pptx", ".docx", ".odt", ".odp", ".ipynb", ".py", ".md", ".txt",
     ".json", ".csv", ".html", ".htm", ".js", ".ts", ".java", ".c", ".cpp",
@@ -169,26 +182,38 @@ def _today_key() -> str:
 def _atomic_write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + f".tmp{os.getpid()}_{threading.get_ident()}")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def _load_progress_unlocked() -> dict[str, Any]:
     try:
         data = json.loads(PROGRESS_FILE.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return {"questions": {}, "daily": {}}
+        return {"questions": {}, "daily": {}, "focus_sessions": []}
     except (OSError, json.JSONDecodeError):
         # Keep a copy of a corrupt file instead of silently losing it.
         try:
             PROGRESS_FILE.replace(PROGRESS_FILE.with_suffix(f".corrupt_{int(time.time())}.json"))
         except OSError:
             pass
-        return {"questions": {}, "daily": {}}
+        return {"questions": {}, "daily": {}, "focus_sessions": []}
     if not isinstance(data, dict) or not isinstance(data.get("questions"), dict):
-        return {"questions": {}, "daily": {}}
+        return {"questions": {}, "daily": {}, "focus_sessions": []}
     if not isinstance(data.get("daily"), dict):
         data["daily"] = {}
+    if not isinstance(data.get("focus_sessions"), list):
+        data["focus_sessions"] = []
     return data
 
 
@@ -559,16 +584,46 @@ def _local_tag(tag: Any) -> str:
     return s.rsplit("}", 1)[-1] if "}" in s else s
 
 
+class _ZipMemberError(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _is_zip_encrypted(info: zipfile.ZipInfo | None, exc: BaseException | None = None) -> bool:
+    if info is not None and (info.flag_bits & 0x1):
+        return True
+    if exc is not None and "encrypted" in str(exc).lower():
+        return True
+    return False
+
+
+def _is_ole2_encrypted_office(raw: bytes) -> bool:
+    return raw.startswith(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1") and (
+        b"E\x00n\x00c\x00r\x00y\x00p\x00t\x00e\x00d" in raw or b"EncryptedPackage" in raw
+    )
+
+
 def _read_zip_member_capped(zf: zipfile.ZipFile, info: zipfile.ZipInfo, max_bytes: int) -> bytes | None:
+    if _is_zip_encrypted(info):
+        raise _ZipMemberError("file_encrypted", "Dosya şifreli olduğu için okunamıyor.")
+    if max_bytes < 0:
+        return None
     out = bytearray()
-    with zf.open(info, "r") as fp:
-        while True:
-            chunk = fp.read(65536)
-            if not chunk:
-                break
-            out.extend(chunk)
-            if len(out) > max_bytes:
-                return None
+    try:
+        with zf.open(info, "r") as fp:
+            while True:
+                chunk = fp.read(65536)
+                if not chunk:
+                    break
+                out.extend(chunk)
+                if len(out) > max_bytes:
+                    return None
+    except _ZIP_EXC as exc:
+        if _is_zip_encrypted(info, exc):
+            raise _ZipMemberError("file_encrypted", "Dosya şifreli olduğu için okunamıyor.") from exc
+        raise _ZipMemberError("file_corrupt", "Dosya arşivi bozuk veya okunamıyor.") from exc
     return bytes(out)
 
 
@@ -596,11 +651,18 @@ def _extract_xml_p_texts(xml_bytes: bytes) -> list[str]:
     return paras
 
 
-def _extract_pptx(raw: bytes) -> tuple[str | None, dict[str, Any], str | None]:
+def _extract_pptx(
+    raw: bytes,
+    _budget: list[int] | None = None,
+) -> tuple[str | None, dict[str, Any], str | None]:
+    if _is_ole2_encrypted_office(raw):
+        return None, {"error_code": "file_encrypted"}, "PPTX dosyası şifreli olduğu için okunamıyor."
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))
-    except zipfile.BadZipFile:
-        return None, {}, "PPTX dosyası geçerli bir ZIP/PPTX arşivi değil."
+    except _ZIP_EXC as exc:
+        code = "file_encrypted" if _is_zip_encrypted(None, exc) else "file_corrupt"
+        msg = "PPTX dosyası şifreli olduğu için okunamıyor." if code == "file_encrypted" else "PPTX dosyası geçerli bir ZIP/PPTX arşivi değil."
+        return None, {"error_code": code}, msg
     with zf:
         slide_entries: list[tuple[int, zipfile.ZipInfo]] = []
         info_by_name = {info.filename: info for info in zf.infolist()}
@@ -610,24 +672,48 @@ def _extract_pptx(raw: bytes) -> tuple[str | None, dict[str, Any], str | None]:
                 slide_entries.append((int(m.group(1)), info))
         slide_entries.sort(key=lambda item: item[0])
         if not slide_entries:
-            return None, {}, "PPTX dosyasından metin çıkmadı."
+            return None, {"error_code": "file_corrupt"}, "PPTX dosyasından metin çıkmadı."
         slide_blocks: list[str] = []
+        pptx_used = 0
         for slide_num, info in slide_entries:
-            xml_bytes = _read_zip_member_capped(zf, info, 20 * 1024 * 1024)
+            pptx_rem = MAX_PPTX_TOTAL_BYTES - pptx_used
+            if _budget is not None:
+                pptx_rem = min(pptx_rem, _budget[0])
+            if pptx_rem <= 0:
+                return None, {"error_code": "archive_too_large"}, "PPTX açılmış içeriği boyut sınırını aşıyor."
+            try:
+                xml_bytes = _read_zip_member_capped(zf, info, min(20 * 1024 * 1024, pptx_rem))
+            except _ZipMemberError as exc:
+                return None, {"error_code": exc.code}, exc.message
             if xml_bytes is None:
-                continue
+                return None, {"error_code": "archive_too_large"}, "PPTX açılmış içeriği boyut sınırını aşıyor."
+            pptx_used += len(xml_bytes)
+            if _budget is not None:
+                _budget[0] = max(0, _budget[0] - len(xml_bytes))
             paras = _extract_xml_p_texts(xml_bytes)
             notes_info = info_by_name.get(f"ppt/notesSlides/notesSlide{slide_num}.xml")
             if notes_info is not None:
-                notes_bytes = _read_zip_member_capped(zf, notes_info, 10 * 1024 * 1024)
-                if notes_bytes is not None:
-                    note_paras = _extract_xml_p_texts(notes_bytes)
-                    if note_paras:
-                        paras.append("[Konuşmacı Notu] " + " ".join(note_paras))
+                notes_rem = MAX_PPTX_TOTAL_BYTES - pptx_used
+                if _budget is not None:
+                    notes_rem = min(notes_rem, _budget[0])
+                if notes_rem <= 0:
+                    return None, {"error_code": "archive_too_large"}, "PPTX açılmış içeriği boyut sınırını aşıyor."
+                try:
+                    notes_bytes = _read_zip_member_capped(zf, notes_info, min(10 * 1024 * 1024, notes_rem))
+                except _ZipMemberError as exc:
+                    return None, {"error_code": exc.code}, exc.message
+                if notes_bytes is None:
+                    return None, {"error_code": "archive_too_large"}, "PPTX açılmış içeriği boyut sınırını aşıyor."
+                pptx_used += len(notes_bytes)
+                if _budget is not None:
+                    _budget[0] = max(0, _budget[0] - len(notes_bytes))
+                note_paras = _extract_xml_p_texts(notes_bytes)
+                if note_paras:
+                    paras.append("[Konuşmacı Notu] " + " ".join(note_paras))
             if paras:
                 slide_blocks.append(f"--- Slayt {slide_num} ---\n" + "\n".join(paras))
         if not slide_blocks:
-            return None, {}, "PPTX dosyasından metin çıkmadı."
+            return None, {"error_code": "file_corrupt"}, "PPTX dosyasından metin çıkmadı."
         return "\n\n".join(slide_blocks), {"format": "pptx", "slides": len(slide_entries)}, None
 
 
@@ -644,23 +730,40 @@ def _extract_docx_paragraph(p_elem: ET.Element) -> str:
     return "".join(chunks).strip()
 
 
-def _extract_docx(raw: bytes) -> tuple[str | None, dict[str, Any], str | None]:
+def _extract_docx(
+    raw: bytes,
+    _budget: list[int] | None = None,
+) -> tuple[str | None, dict[str, Any], str | None]:
+    if _is_ole2_encrypted_office(raw):
+        return None, {"error_code": "file_encrypted"}, "DOCX dosyası şifreli olduğu için okunamıyor."
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))
-    except zipfile.BadZipFile:
-        return None, {}, "DOCX dosyası geçerli bir ZIP/DOCX arşivi değil."
+    except _ZIP_EXC as exc:
+        code = "file_encrypted" if _is_zip_encrypted(None, exc) else "file_corrupt"
+        msg = "DOCX dosyası şifreli olduğu için okunamıyor." if code == "file_encrypted" else "DOCX dosyası geçerli bir ZIP/DOCX arşivi değil."
+        return None, {"error_code": code}, msg
     with zf:
         try:
             doc_info = zf.getinfo("word/document.xml")
         except KeyError:
-            return None, {}, "DOCX içinde word/document.xml bulunamadı."
-        xml_bytes = _read_zip_member_capped(zf, doc_info, 40 * 1024 * 1024)
+            return None, {"error_code": "file_corrupt"}, "DOCX içinde word/document.xml bulunamadı."
+        cap = 40 * 1024 * 1024
+        if _budget is not None:
+            cap = min(cap, _budget[0])
+        if cap <= 0:
+            return None, {"error_code": "archive_too_large"}, "DOCX içeriği boyut sınırını aşıyor."
+        try:
+            xml_bytes = _read_zip_member_capped(zf, doc_info, cap)
+        except _ZipMemberError as exc:
+            return None, {"error_code": exc.code}, exc.message
         if xml_bytes is None:
-            return None, {}, "DOCX içeriği çok büyük."
+            return None, {"error_code": "archive_too_large"}, "DOCX içeriği çok büyük."
+        if _budget is not None:
+            _budget[0] = max(0, _budget[0] - len(xml_bytes))
     try:
         root = ET.fromstring(xml_bytes)
     except ET.ParseError as exc:
-        return None, {}, f"DOCX XML çözülemedi: {exc}"
+        return None, {"error_code": "file_corrupt"}, f"DOCX XML çözülemedi: {exc}"
 
     body = next((child for child in root if _local_tag(child.tag) == "body"), root)
     blocks: list[str] = []
@@ -697,27 +800,50 @@ def _extract_docx(raw: bytes) -> tuple[str | None, dict[str, Any], str | None]:
 
     _walk(body)
     if not blocks:
-        return None, {}, "DOCX dosyasından metin çıkmadı."
+        return None, {"error_code": "file_corrupt"}, "DOCX dosyasından metin çıkmadı."
     return "\n\n".join(blocks), {"format": "docx", "paragraphs": para_count}, None
 
 
-def _extract_odf(raw: bytes, fmt: str) -> tuple[str | None, dict[str, Any], str | None]:
+def _extract_odf(
+    raw: bytes,
+    fmt: str,
+    _budget: list[int] | None = None,
+) -> tuple[str | None, dict[str, Any], str | None]:
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))
-    except zipfile.BadZipFile:
-        return None, {}, f"{fmt.upper()} dosyası geçerli bir arşiv değil."
+    except _ZIP_EXC as exc:
+        code = "file_encrypted" if _is_zip_encrypted(None, exc) else "file_corrupt"
+        msg = f"{fmt.upper()} dosyası şifreli olduğu için okunamıyor." if code == "file_encrypted" else f"{fmt.upper()} dosyası geçerli bir arşiv değil."
+        return None, {"error_code": code}, msg
     with zf:
+        try:
+            manifest_info = zf.getinfo("META-INF/manifest.xml")
+            manifest_bytes = _read_zip_member_capped(zf, manifest_info, 1024 * 1024)
+            if manifest_bytes and b"encryption-data" in manifest_bytes:
+                return None, {"error_code": "file_encrypted"}, f"{fmt.upper()} dosyası şifreli olduğu için okunamıyor."
+        except (KeyError, _ZipMemberError):
+            pass
         try:
             info = zf.getinfo("content.xml")
         except KeyError:
-            return None, {}, f"{fmt.upper()} içinde content.xml bulunamadı."
-        xml_bytes = _read_zip_member_capped(zf, info, 40 * 1024 * 1024)
+            return None, {"error_code": "file_corrupt"}, f"{fmt.upper()} içinde content.xml bulunamadı."
+        cap = 40 * 1024 * 1024
+        if _budget is not None:
+            cap = min(cap, _budget[0])
+        if cap <= 0:
+            return None, {"error_code": "archive_too_large"}, f"{fmt.upper()} içeriği boyut sınırını aşıyor."
+        try:
+            xml_bytes = _read_zip_member_capped(zf, info, cap)
+        except _ZipMemberError as exc:
+            return None, {"error_code": exc.code}, exc.message
         if xml_bytes is None:
-            return None, {}, f"{fmt.upper()} içeriği çok büyük."
+            return None, {"error_code": "archive_too_large"}, f"{fmt.upper()} içeriği çok büyük."
+        if _budget is not None:
+            _budget[0] = max(0, _budget[0] - len(xml_bytes))
     try:
         root = ET.fromstring(xml_bytes)
     except ET.ParseError as exc:
-        return None, {}, f"{fmt.upper()} XML çözülemedi: {exc}"
+        return None, {"error_code": "file_corrupt"}, f"{fmt.upper()} XML çözülemedi: {exc}"
 
     blocks: list[str] = []
 
@@ -732,60 +858,86 @@ def _extract_odf(raw: bytes, fmt: str) -> tuple[str | None, dict[str, Any], str 
 
     _walk(root)
     if not blocks:
-        return None, {}, f"{fmt.upper()} dosyasından metin çıkmadı."
+        return None, {"error_code": "file_corrupt"}, f"{fmt.upper()} dosyasından metin çıkmadı."
     return "\n\n".join(blocks), {"format": fmt}, None
 
 
 def _extract_zip_archive(raw: bytes) -> tuple[str | None, dict[str, Any], str | None]:
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))
-    except zipfile.BadZipFile:
-        return None, {}, "ZIP arşivi bozuk veya okunamıyor."
+    except _ZIP_EXC as exc:
+        code = "file_encrypted" if _is_zip_encrypted(None, exc) else "file_corrupt"
+        msg = "ZIP arşivi şifreli olduğu için okunamıyor." if code == "file_encrypted" else "ZIP arşivi bozuk veya okunamıyor."
+        return None, {"error_code": code}, msg
 
     sections: list[str] = []
     extracted_names: list[str] = []
     processed = 0
-    total_uncompressed = 0
+    budget = [MAX_ZIP_TOTAL_BYTES]
+    saw_encrypted = False
+    saw_corrupt = False
+    saw_too_large = False
 
     with zf:
         for info in zf.infolist():
-            if info.is_dir():
+            norm_name = (info.filename or "").replace("\\", "/")
+            if info.is_dir() or not norm_name or norm_name.endswith("/"):
                 continue
-            name = info.filename or ""
-            if not name or name.startswith("/") or "\\" in name:
+            if norm_name.startswith("/") or re.match(r"^[A-Za-z]:", norm_name):
                 continue
-            parts = Path(name).parts
+            posix_path = PurePosixPath(norm_name)
+            parts = posix_path.parts
             if ".." in parts or "__MACOSX" in parts:
                 continue
-            base = Path(name).name
-            if base == ".DS_Store" or base.startswith("._"):
+            base = posix_path.name
+            if not base or base == ".DS_Store" or base.startswith("._"):
                 continue
-            inner_ext = Path(name).suffix.lower()
+            inner_ext = posix_path.suffix.lower()
             if inner_ext == ".zip" or inner_ext not in _ZIP_ALLOWED_EXTS:
                 continue
             if processed >= MAX_ZIP_FILES:
                 break
-            remaining = MAX_ZIP_TOTAL_BYTES - total_uncompressed
-            if remaining <= 0:
+            if budget[0] <= 0:
+                saw_too_large = True
                 break
             try:
-                inner_bytes = _read_zip_member_capped(zf, info, remaining)
-            except (zipfile.BadZipFile, RuntimeError, OSError, zlib.error):
+                inner_bytes = _read_zip_member_capped(zf, info, budget[0])
+            except _ZipMemberError as exc:
+                if exc.code == "file_encrypted":
+                    saw_encrypted = True
+                else:
+                    saw_corrupt = True
                 continue
             if inner_bytes is None:
+                saw_too_large = True
                 continue
-            total_uncompressed += len(inner_bytes)
+            budget[0] = max(0, budget[0] - len(inner_bytes))
             processed += 1
-            inner_text, _, _ = extract_text_with_meta(name, inner_bytes)
+            inner_text, inner_meta, _ = extract_text_with_meta(norm_name, inner_bytes, _budget=budget)
             if inner_text and inner_text.strip():
-                extracted_names.append(name)
-                sections.append(f"=== Dosya: {name} ===\n{inner_text.strip()}")
+                extracted_names.append(norm_name)
+                sections.append(f"=== Dosya: {norm_name} ===\n{inner_text.strip()}")
+            elif isinstance(inner_meta, dict):
+                icode = inner_meta.get("error_code")
+                if icode == "file_encrypted":
+                    saw_encrypted = True
+                elif icode == "archive_too_large":
+                    saw_too_large = True
+                elif icode == "file_corrupt":
+                    saw_corrupt = True
 
     if not sections:
-        return None, {}, "ZIP arşivi içinde okunabilir desteklenen metin/belge bulunamadı."
+        if saw_encrypted:
+            return None, {"error_code": "file_encrypted"}, "ZIP arşivi şifreli dosyalar içeriyor."
+        if saw_too_large:
+            return None, {"error_code": "archive_too_large"}, "ZIP arşivi açılmış boyut sınırını (120 MB) aşıyor."
+        if saw_corrupt:
+            return None, {"error_code": "file_corrupt"}, "ZIP arşivi içindeki dosyalar bozuk veya okunamıyor."
+        return None, {"error_code": "file_corrupt"}, "ZIP arşivi içinde okunabilir desteklenen metin/belge bulunamadı."
+    count = len(extracted_names)
     return (
         "\n\n".join(sections),
-        {"format": "zip", "files_count": len(extracted_names), "files": extracted_names[:20]},
+        {"format": "zip", "files_count": count, "file_count": count, "files": extracted_names[:20]},
         None,
     )
 
@@ -804,13 +956,21 @@ def _decode_text_bytes(raw: bytes) -> tuple[str | None, str | None]:
         return raw.decode("latin-1"), None
 
 
-def extract_text_with_meta(filename: str, raw: bytes) -> tuple[str | None, dict[str, Any], str | None]:
+def extract_text_with_meta(
+    filename: str,
+    raw: bytes,
+    _budget: list[int] | None = None,
+) -> tuple[str | None, dict[str, Any], str | None]:
     """Returns ``(text, meta, error)`` across PDF, PPTX, DOCX, ODT/ODP, ZIP, IPYNB, HTML and text."""
     ext = Path(filename or "").suffix.lower()
     if ext == ".pdf":
-        pdftotext = "/usr/bin/pdftotext"
-        if not os.path.exists(pdftotext):
-            return None, {}, "PDF okumak için pdftotext gerekli (poppler-utils paketi)."
+        pdftotext = shutil.which("pdftotext")
+        if not pdftotext:
+            return (
+                None,
+                {"error_code": "tool_missing", "error_status": 503},
+                "PDF okumak için pdftotext gerekli (poppler-utils paketi).",
+            )
         try:
             proc = subprocess.run(
                 [pdftotext, "-layout", "-enc", "UTF-8", "-", "-"],
@@ -819,22 +979,24 @@ def extract_text_with_meta(filename: str, raw: bytes) -> tuple[str | None, dict[
                 timeout=90,
             )
         except subprocess.TimeoutExpired:
-            return None, {}, "PDF çözümleme zaman aşımına uğradı."
+            return None, {"error_code": "file_corrupt"}, "PDF çözümleme zaman aşımına uğradı."
         if proc.returncode != 0:
-            return None, {}, f"PDF okunamadı: {proc.stderr.decode('utf-8', 'replace')[:300]}"
+            err_msg = proc.stderr.decode("utf-8", "replace")[:300]
+            err_code = "file_encrypted" if "password" in err_msg.lower() or "encrypt" in err_msg.lower() else "file_corrupt"
+            return None, {"error_code": err_code}, f"PDF okunamadı: {err_msg}"
         text = proc.stdout.decode("utf-8", errors="replace")
         if not text.strip():
-            return None, {}, "PDF'ten metin çıkmadı (taranmış görüntü olabilir)."
+            return None, {"error_code": "file_corrupt"}, "PDF'ten metin çıkmadı (taranmış görüntü olabilir)."
         return text, {"format": "pdf", "pages": text.count("\f") + 1}, None
 
     if ext == ".pptx":
-        return _extract_pptx(raw)
+        return _extract_pptx(raw, _budget=_budget)
 
     if ext == ".docx":
-        return _extract_docx(raw)
+        return _extract_docx(raw, _budget=_budget)
 
     if ext in (".odt", ".odp"):
-        return _extract_odf(raw, ext.lstrip("."))
+        return _extract_odf(raw, ext.lstrip("."), _budget=_budget)
 
     if ext == ".zip":
         return _extract_zip_archive(raw)
@@ -891,10 +1053,11 @@ def preset_list() -> list[dict[str, Any]]:
 # --------------------------------------------------------------------------- HTTP handler
 
 class ApiError(Exception):
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, code: str = ""):
         super().__init__(message)
         self.status = status
         self.message = message
+        self.code = code
 
 
 class KodLabHandler(BaseHTTPRequestHandler):
@@ -905,9 +1068,10 @@ class KodLabHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:  # quieter log
         if os.environ.get("KODLAB_QUIET"):
             return
-        sys.stderr.write(f"[{self.log_date_time_string()}] {fmt % args}\n")
+        rendered = _LOG_TOKEN_RE.sub(r"\1***", fmt % args)
+        sys.stderr.write(f"[{self.log_date_time_string()}] {rendered}\n")
 
-    # ---- security (v3.1.1): Origin allowlist + LAN pairing token
+    # ---- security (v3.2.0): Host + port-strict Origin allowlist + LAN pairing token
     _ALLOWED_WEBVIEW_ORIGINS = frozenset(
         {"capacitor://localhost", "ionic://localhost", "https://localhost", "http://localhost"}
     )
@@ -915,34 +1079,87 @@ class KodLabHandler(BaseHTTPRequestHandler):
     def _is_loopback_client(self) -> bool:
         return str(self.client_address[0]) in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
 
+    def _server_lan_ips(self, force_refresh: bool = False) -> set[str]:
+        getter = getattr(self.server, "get_lan_ips", None)
+        if callable(getter):
+            return set(getter(force_refresh=force_refresh))
+        return set(getattr(self.server, "lan_ips", set()) or set())
+
+    def _is_host_allowed(self, host_hdr: str) -> bool:
+        host_hdr = (host_hdr or "").strip()
+        if not host_hdr or any(ch in host_hdr for ch in (" ", "\t", "\r", "\n", "/", "\\", "@", "?", "#")):
+            return False
+        try:
+            parsed = urlsplit(f"//{host_hdr}")
+            hostname = (parsed.hostname or "").lower()
+            port = parsed.port
+        except ValueError:
+            return False
+        if not hostname or parsed.path or parsed.query or parsed.fragment or parsed.username is not None or parsed.password is not None:
+            return False
+
+        extra_raw = os.environ.get("KODLAB_ALLOWED_HOSTS") or ""
+        if extra_raw.strip():
+            extra_hosts = {h.strip().lower() for h in extra_raw.split(",") if h.strip()}
+            if host_hdr.lower() in extra_hosts or hostname in extra_hosts:
+                return True
+
+        bound_port = int(self.server.server_address[1])
+        effective_port = port if port is not None else 80
+        if effective_port != bound_port:
+            return False
+
+        if hostname in ("127.0.0.1", "localhost", "::1"):
+            return True
+
+        if getattr(self.server, "lan_mode", False):
+            if hostname in self._server_lan_ips(force_refresh=False):
+                return True
+            if hostname in self._server_lan_ips(force_refresh=True):
+                return True
+        return False
+
     def _is_origin_allowed(self, origin: str) -> bool:
-        origin = origin.strip()
+        origin = (origin or "").strip()
         if not origin:
             return False
         if origin in self._ALLOWED_WEBVIEW_ORIGINS:
             return True
         try:
             parsed = urlsplit(origin)
-            scheme = parsed.scheme
-            hostname = parsed.hostname or ""
+            scheme = (parsed.scheme or "").lower()
+            hostname = (parsed.hostname or "").lower()
             port = parsed.port
         except ValueError:
             return False
-        if scheme not in ("http", "https"):
+        if scheme not in ("http", "https") or not hostname:
+            return False
+        if parsed.path or parsed.query or parsed.fragment or parsed.username is not None or parsed.password is not None:
+            return False
+        bound_port = int(self.server.server_address[1])
+        effective_port = port if port is not None else (443 if scheme == "https" else 80)
+        if effective_port != bound_port:
             return False
         if hostname in ("127.0.0.1", "localhost", "::1"):
             return True
-        if getattr(self.server, "lan_mode", False) and hostname in getattr(self.server, "lan_ips", set()):
-            effective_port = port or (443 if scheme == "https" else 80)
-            return effective_port == int(self.server.server_address[1])
+        if getattr(self.server, "lan_mode", False):
+            if hostname in self._server_lan_ips(force_refresh=False):
+                return True
+            if hostname in self._server_lan_ips(force_refresh=True):
+                return True
         return False
+
+    def _check_host_header(self) -> None:
+        host_hdr = (self.headers.get("Host") or "").strip()
+        if not self._is_host_allowed(host_hdr):
+            raise ApiError(403, "İzin verilmeyen Host başlığı.", code="host_not_allowed")
 
     def _check_api_security(self, path: str, method: str) -> None:
         origin = (self.headers.get("Origin") or "").strip()
         if origin and not self._is_origin_allowed(origin):
-            raise ApiError(403, "İzin verilmeyen Origin.")
+            raise ApiError(403, "İzin verilmeyen Origin.", code="origin_not_allowed")
         if not origin and (self.headers.get("Sec-Fetch-Site") or "").strip().lower() == "cross-site":
-            raise ApiError(403, "Çapraz site isteği reddedildi.")
+            raise ApiError(403, "Çapraz site isteği reddedildi.", code="cross_site")
         if (
             method != "OPTIONS"
             and getattr(self.server, "lan_mode", False)
@@ -953,8 +1170,18 @@ class KodLabHandler(BaseHTTPRequestHandler):
                 parse_qs(urlsplit(self.path).query).get("token") or [""]
             )[0].strip()
             expected = str(getattr(self.server, "lan_token", "") or "")
-            if not expected or not provided or not hmac.compare_digest(provided.encode(), expected.encode()):
-                raise ApiError(401, "LAN erişimi için geçerli X-Lunax-Token gerekli.")
+            if not provided:
+                raise ApiError(
+                    401,
+                    "LAN erişimi için X-Lunax-Token gerekli.",
+                    code="lan_token_required",
+                )
+            if not expected or not hmac.compare_digest(provided.encode(), expected.encode()):
+                raise ApiError(
+                    401,
+                    "Geçersiz LAN eşleştirme token'ı.",
+                    code="lan_token_invalid",
+                )
 
     def _send_cors_headers(self) -> None:
         # Never "*": echo the Origin only when it is on the allowlist.
@@ -985,6 +1212,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
         self._send_cors_headers()
         if filename:
             clean_name = re.sub(r"[\r\n\"\\]+", "_", str(filename)).strip() or "dosya.bin"
@@ -1016,6 +1244,9 @@ class KodLabHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             raise ApiError(413, f"Yükleme gövdesi {max_bytes // (1024 * 1024)} MB sınırını aşıyor.")
         raw = self.rfile.read(length) if length else b""
+        if len(raw) != length:
+            self.close_connection = True
+            raise ApiError(400, "Yükleme verisi eksik alındı (bağlantı kesildi).", code="file_corrupt")
         encoding = (self.headers.get("Content-Encoding") or "").lower()
         if "gzip" in encoding:
             out = bytearray()
@@ -1032,7 +1263,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
             except ApiError:
                 raise
             except (OSError, EOFError, zlib.error):
-                raise ApiError(400, "Gzip verisi bozuk.")
+                raise ApiError(400, "Gzip verisi bozuk.", code="file_corrupt")
             return bytes(out), length, True
         return raw, length, False
 
@@ -1042,15 +1273,26 @@ class KodLabHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
         self._send_cors_headers()
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _send_error_json(self, status: int, message: str, extra: dict[str, Any] | None = None) -> None:
-        payload: dict[str, Any] = {"ok": False, "error": message}
+    def _send_error_json(
+        self,
+        status: int,
+        message: str,
+        extra: dict[str, Any] | None = None,
+        code: str = "",
+    ) -> None:
+        resolved_code = code or (str(extra.get("code") or "") if isinstance(extra, dict) else "")
+        payload: dict[str, Any] = {"ok": False, "error": message, "code": resolved_code}
         if extra:
-            payload.update(extra)
+            for k, v in extra.items():
+                if k == "code" and resolved_code:
+                    continue
+                payload[k] = v
         self._send_json(payload, status)
 
     def _read_json(self) -> dict[str, Any]:
@@ -1091,6 +1333,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
         self._send_cors_headers()
         self.end_headers()
         if self.command != "HEAD":
@@ -1099,6 +1342,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
     def _dispatch(self, method: str) -> None:
         path = urlsplit(self.path).path
         try:
+            self._check_host_header()
             if path.startswith("/api/"):
                 self._check_api_security(path, method)
             if method in ("GET", "HEAD"):
@@ -1110,9 +1354,11 @@ class KodLabHandler(BaseHTTPRequestHandler):
             else:
                 self._send_error_json(405, "Desteklenmeyen yöntem.")
         except ApiError as exc:
-            self._send_error_json(exc.status, exc.message)
+            self._send_error_json(exc.status, exc.message, code=exc.code)
         except notebooks.NotebookError as exc:
-            self._send_error_json(exc.status, exc.message, exc.extra)
+            self._send_error_json(exc.status, exc.message, extra=exc.extra, code=exc.code)
+        except providers.ProviderError as exc:
+            self._send_error_json(exc.status, exc.message, code=exc.code)
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as exc:  # noqa: BLE001
@@ -1124,11 +1370,16 @@ class KodLabHandler(BaseHTTPRequestHandler):
                 pass
 
     def do_OPTIONS(self) -> None:  # noqa: N802
+        host_hdr = (self.headers.get("Host") or "").strip()
+        if not self._is_host_allowed(host_hdr):
+            self._send_error_json(403, "İzin verilmeyen Host başlığı.", code="host_not_allowed")
+            return
         origin = (self.headers.get("Origin") or "").strip()
         if origin and not self._is_origin_allowed(origin):
-            self._send_error_json(403, "İzin verilmeyen Origin.")
+            self._send_error_json(403, "İzin verilmeyen Origin.", code="origin_not_allowed")
             return
         self.send_response(204)
+        self.send_header("Referrer-Policy", "no-referrer")
         self._send_cors_headers()
         self.send_header("Access-Control-Max-Age", "86400")
         self.send_header("Content-Length", "0")
@@ -1160,6 +1411,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
             return
         if path == "/favicon.ico":
             self.send_response(204)
+            self.send_header("Referrer-Policy", "no-referrer")
             self._send_cors_headers()
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -1408,7 +1660,23 @@ class KodLabHandler(BaseHTTPRequestHandler):
         self._post_notebook_add_source(nb_id, body)
 
     def _post_notebook_add_source(self, nb_id: str, body: dict[str, Any]) -> None:
-        source, nb = notebooks.add_source(NOTEBOOKS_DIR, nb_id, body, extract_text)
+        def _extract_for_notebook(filename: str, raw: bytes) -> tuple[str | None, str | None]:
+            text, meta, err = extract_text_with_meta(filename, raw)
+            if err or text is None:
+                status = int(meta.get("error_status") or 400) if isinstance(meta, dict) else 400
+                code = str(meta.get("error_code") or "") if isinstance(meta, dict) else ""
+                if code or status != 400:
+                    raise ApiError(status, err or "Dosya okunamadı.", code=code)
+                return None, err
+            return text, None
+
+        source, nb = notebooks.add_source(
+            NOTEBOOKS_DIR,
+            nb_id,
+            body,
+            _extract_for_notebook,
+            allow_private=self._is_loopback_client(),
+        )
         self._send_json({"ok": True, "source": source, "notebook": nb})
 
     def _post_notebook_study_guide(self, nb_id: str, body: dict[str, Any]) -> None:
@@ -1639,11 +1907,27 @@ class KodLabHandler(BaseHTTPRequestHandler):
         minutes = body.get("minutes")
         if not isinstance(minutes, int) or isinstance(minutes, bool) or not (1 <= minutes <= 180):
             raise ApiError(400, "'minutes' 1 ile 180 arasında tam sayı olmalı.")
+        raw_sid = body.get("session_id")
+        session_id: str | None = None
+        if raw_sid is not None and raw_sid != "":
+            if not isinstance(raw_sid, str) or not FOCUS_SESSION_ID_RE.match(raw_sid):
+                raise ApiError(400, "'session_id' 8-64 karakter (A-Z, a-z, 0-9, _, -) olmalı.")
+            session_id = raw_sid
+        deduplicated = False
         with _progress_lock:
             data = _load_progress_unlocked()
-            _record_daily_activity_unlocked(data, focus_minutes_delta=minutes)
-            _atomic_write_json(PROGRESS_FILE, data)
-        self._send_json({"ok": True, "analytics": compute_analytics()})
+            sessions = [s for s in (data.get("focus_sessions") or []) if isinstance(s, str)]
+            if session_id and session_id in sessions:
+                deduplicated = True
+            else:
+                _record_daily_activity_unlocked(data, focus_minutes_delta=minutes)
+                if session_id:
+                    sessions.append(session_id)
+                    if len(sessions) > 200:
+                        sessions = sessions[-200:]
+                data["focus_sessions"] = sessions
+                _atomic_write_json(PROGRESS_FILE, data)
+        self._send_json({"ok": True, "deduplicated": deduplicated, "analytics": compute_analytics()})
 
     def _get_export_pack(self, pack_id: str) -> None:
         pack = load_pack(pack_id)
@@ -1742,16 +2026,22 @@ class KodLabHandler(BaseHTTPRequestHandler):
                         try:
                             info = zf.getinfo("bundle.json")
                         except KeyError:
-                            raise ApiError(400, "ZIP paketi içinde 'bundle.json' bulunamadı.")
+                            raise ApiError(400, "ZIP paketi içinde 'bundle.json' bulunamadı.", code="file_corrupt")
                         b_bytes = _read_zip_member_capped(zf, info, MAX_BUNDLE_JSON_BYTES)
                         if b_bytes is None:
-                            raise ApiError(413, "bundle.json 50 MB sınırını aşıyor.")
-                except zipfile.BadZipFile:
-                    raise ApiError(400, "Geçersiz ZIP paketi.")
+                            raise ApiError(400, "bundle.json 50 MB sınırını aşıyor.", code="archive_too_large")
+                except ApiError:
+                    raise
+                except _ZipMemberError as exc:
+                    raise ApiError(400, exc.message, code=exc.code)
+                except _ZIP_EXC as exc:
+                    code = "file_encrypted" if _is_zip_encrypted(None, exc) else "file_corrupt"
+                    msg = "ZIP paketi şifreli olduğu için okunamıyor." if code == "file_encrypted" else "Geçersiz ZIP paketi."
+                    raise ApiError(400, msg, code=code)
                 try:
                     bundle = json.loads(b_bytes.decode("utf-8"))
                 except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                    raise ApiError(400, f"bundle.json okunamadı: {exc}")
+                    raise ApiError(400, f"bundle.json okunamadı: {exc}", code="file_corrupt")
             else:
                 try:
                     bundle = json.loads(raw.decode("utf-8-sig"))
@@ -1820,7 +2110,8 @@ class KodLabHandler(BaseHTTPRequestHandler):
         candidate_name = safe_name
         method = "zip"
 
-        if ext == ".pdf" and os.path.exists("/usr/bin/gs") and len(raw) > target_bytes:
+        gs_bin = shutil.which("gs") or shutil.which("gswin64c") or shutil.which("gswin32c")
+        if ext == ".pdf" and gs_bin and len(raw) > target_bytes:
             with tempfile.TemporaryDirectory(prefix="lunax_gs_") as td:
                 in_pdf = Path(td) / "in.pdf"
                 out_pdf = Path(td) / "out.pdf"
@@ -1828,7 +2119,8 @@ class KodLabHandler(BaseHTTPRequestHandler):
                 try:
                     proc = subprocess.run(
                         [
-                            "/usr/bin/gs",
+                            gs_bin,
+                            "-dSAFER",
                             "-sDEVICE=pdfwrite",
                             "-dCompatibilityLevel=1.4",
                             "-dPDFSETTINGS=/ebook",
@@ -1910,7 +2202,9 @@ class KodLabHandler(BaseHTTPRequestHandler):
             filename = unquote(self.headers.get("X-Filename") or "dosya.txt")
         text, meta, err = extract_text_with_meta(filename, raw)
         if err or text is None:
-            raise ApiError(400, err or "Dosya okunamadı.")
+            status = int(meta.get("error_status") or 400) if isinstance(meta, dict) else 400
+            code = str(meta.get("error_code") or "") if isinstance(meta, dict) else ""
+            raise ApiError(status, err or "Dosya okunamadı.", code=code)
         self._send_json({
             "ok": True,
             "filename": Path(filename).name,
@@ -2010,6 +2304,27 @@ class KodLabServer(ThreadingHTTPServer):
     lan_mode: bool = False
     lan_token: str = ""
     lan_ips: set[str] = set()
+    _LAN_IPS_TTL: float = 10.0
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self._lan_ips_lock = threading.Lock()
+        self._lan_ips_ts: float = 0.0
+        self.lan_ips = set()
+        super().__init__(*args, **kwargs)
+
+    def get_lan_ips(self, force_refresh: bool = False) -> set[str]:
+        if not self.lan_mode:
+            return set()
+        now = time.monotonic()
+        with self._lan_ips_lock:
+            if force_refresh or not self._lan_ips_ts or (now - self._lan_ips_ts) >= self._LAN_IPS_TTL:
+                ips = set(get_lan_ipv4_addresses())
+                bound_host = str(self.server_address[0])
+                if bound_host and bound_host not in ("0.0.0.0", "::"):
+                    ips.add(bound_host)
+                self.lan_ips = ips
+                self._lan_ips_ts = now
+            return set(self.lan_ips)
 
 
 def bind_server(port: int, strict: bool, host: str = HOST) -> KodLabServer:
@@ -2026,10 +2341,11 @@ def bind_server(port: int, strict: bool, host: str = HOST) -> KodLabServer:
             continue
         lan_mode = host not in ("127.0.0.1", "localhost", "::1")
         httpd.lan_mode = lan_mode
-        httpd.lan_ips = set(get_lan_ipv4_addresses()) if lan_mode else set()
         httpd.lan_token = (
             ((os.environ.get("KODLAB_LAN_TOKEN") or "").strip() or secrets.token_urlsafe(18)) if lan_mode else ""
         )
+        if lan_mode:
+            httpd.get_lan_ips(force_refresh=True)
         return httpd
     raise SystemExit(f"[Lunax Note] Boş port bulunamadı ({port}-{port + attempts - 1}): {last_exc}")
 

@@ -29,6 +29,13 @@ os.environ.setdefault("KODLAB_CREDENTIALS_FILE", str(USER_DIR / "credentials.jso
 if str(APP_DIR) not in sys.path:
     sys.path.insert(0, str(APP_DIR))
 
+# Frozen ortamda runner.py alt süreç olarak kendini --kodlab-run-harness ile çağırır;
+# pencere veya HTTP sunucusu açmadan doğrudan harness mantığını çalıştırıp çık.
+if len(sys.argv) >= 5 and sys.argv[1] == "--kodlab-run-harness":
+    import runner  # noqa: E402
+
+    raise SystemExit(runner.run_harness_cli(sys.argv[2:]))
+
 import server  # noqa: E402
 
 WINDOW_TITLE = "Lunax Note · Red Moon"
@@ -57,6 +64,7 @@ def _open_webview(url: str) -> bool:
         _log(f"pywebview yüklenemedi: {exc}")
         return False
     try:
+        webview.settings["ALLOW_DOWNLOADS"] = True
         webview.create_window(
             WINDOW_TITLE,
             url,
@@ -93,8 +101,14 @@ def main() -> int:
         if getattr(server, "DATA_DIR", None) and server.DATA_DIR.resolve().is_relative_to(app_resolved):
             server.DATA_DIR = USER_DIR / "data"
             server.PROGRESS_FILE = server.DATA_DIR / "progress.json"
+            server.NOTEBOOKS_DIR = server.DATA_DIR / "notebooks"
+        if getattr(server, "NOTEBOOKS_DIR", None) and server.NOTEBOOKS_DIR.resolve().is_relative_to(app_resolved):
+            server.NOTEBOOKS_DIR = USER_DIR / "data" / "notebooks"
+        if getattr(server, "USER_PACKS_DIR", None) and server.USER_PACKS_DIR.resolve().is_relative_to(app_resolved):
+            server.USER_PACKS_DIR = USER_DIR / "packs"
         if getattr(server, "PACKS_DIR", None) and server.PACKS_DIR.resolve().is_relative_to(app_resolved):
             server.PACKS_DIR = USER_DIR / "packs"
+            server.USER_PACKS_DIR = server.PACKS_DIR
     server.ensure_dirs_and_seed()
     httpd = server.bind_server(_requested_port(), False)
     port = int(httpd.server_address[1])
