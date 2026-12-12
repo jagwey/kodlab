@@ -28,14 +28,15 @@ from typing import Any, Callable
 import credentials
 import providers
 
-HTTP_USER_AGENT = "LunaxNote/3.0"
+HTTP_USER_AGENT = "LunaxNote/3.1"
 MAX_URL_BYTES = 2 * 1024 * 1024
 URL_TIMEOUT = 15.0
 CLOUD_TIMEOUT = 12.0
-MAX_SOURCE_TEXT_CHARS = 500_000
+MAX_SOURCE_TEXT_CHARS = 2_000_000
 MAX_CONTEXT_CHARS = 28_000
 MAX_CHAT_MESSAGES = 100
 PREVIEW_CHARS = 240
+VALID_CONFIDENCE = ("easy", "medium", "hard")
 
 NB_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{1,120}$")
 CLOUD_NAME_RE = re.compile(r"^projects/[A-Za-z0-9._\-]+/locations/[A-Za-z0-9._\-]+/notebooks/[A-Za-z0-9._\-]+$")
@@ -144,12 +145,19 @@ def _public_source(src: dict[str, Any]) -> dict[str, Any]:
 
 
 def _clean_flashcard(fc: dict[str, Any]) -> dict[str, Any]:
+    raw_conf = fc.get("confidence")
+    conf: str | None = None
+    if isinstance(raw_conf, str):
+        norm = raw_conf.strip().lower()
+        if norm in VALID_CONFIDENCE:
+            conf = norm
     return {
         "id": str(fc.get("id") or ""),
         "front": str(fc.get("front") or ""),
         "back": str(fc.get("back") or ""),
         "topic": str(fc.get("topic") or "Genel"),
         "mastered": bool(fc.get("mastered")),
+        "confidence": conf,
     }
 
 
@@ -444,10 +452,11 @@ def add_source(
         existing_count = len(existing.get("sources") or [])
 
     raw_kind = str(body.get("kind") or "").strip().lower()
+    has_raw = isinstance(body.get("raw_bytes"), (bytes, bytearray))
     has_b64 = isinstance(body.get("content_base64"), str) and bool(body.get("content_base64", "").strip())
     has_url = isinstance(body.get("url"), str) and bool(body.get("url", "").strip())
     if not raw_kind:
-        if has_b64:
+        if has_raw or has_b64:
             kind = "file"
         elif has_url:
             kind = "url"
@@ -467,9 +476,15 @@ def add_source(
             raise NotebookError(400, "'url' alanı gerekli.")
         text, suggested_name = fetch_url_text(source_url)
         name = explicit_name or suggested_name
-    elif kind == "file" or (has_b64 and kind != "url"):
+    elif kind == "file" or ((has_raw or has_b64) and kind != "url"):
         filename = str(body.get("filename") or explicit_name or "dosya.txt")
-        if has_b64:
+        if has_raw:
+            raw = bytes(body["raw_bytes"])
+            extracted, err = extract_text_fn(filename, raw)
+            if err or extracted is None:
+                raise NotebookError(400, err or "Dosya okunamadı.")
+            text = extracted.strip()
+        elif has_b64:
             b64 = str(body.get("content_base64") or "")
             if "," in b64[:100] and b64.startswith("data:"):
                 b64 = b64.split(",", 1)[1]
@@ -484,7 +499,7 @@ def add_source(
         else:
             text = str(body.get("text") or "").strip()
             if not text:
-                raise NotebookError(400, "Dosya için 'content_base64' veya 'text' gerekli.")
+                raise NotebookError(400, "Dosya için 'raw_bytes', 'content_base64' veya 'text' gerekli.")
         name = explicit_name or Path(filename).name
         kind = "file"
     else:
@@ -559,7 +574,7 @@ def _combine_sources(nb: dict[str, Any], max_chars: int = MAX_CONTEXT_CHARS) -> 
     pieces: list[str] = []
     for header, body in raw_parts:
         if len(body) > per_share:
-            body = body[:per_share].rstrip() + "\n[... kısaltıldı]"
+            body, _ = providers.smart_sample_text(body, per_share)
         pieces.append(f"{header}\n{body}")
     return "\n\n".join(pieces)
 
@@ -720,6 +735,7 @@ KAYNAKLAR:
             "back": back,
             "topic": topic[:80],
             "mastered": False,
+            "confidence": None,
         })
 
     if not valid_cards:
@@ -746,15 +762,33 @@ KAYNAKLAR:
     }
 
 
-def update_flashcard(notebooks_dir: Path, nb_id: str, fc_id: str, mastered: Any) -> dict[str, Any]:
-    if not isinstance(mastered, bool):
-        raise NotebookError(400, "'mastered' alanı true veya false olmalı.")
+def update_flashcard(
+    notebooks_dir: Path,
+    nb_id: str,
+    fc_id: str,
+    mastered: Any = None,
+    confidence: Any = None,
+) -> dict[str, Any]:
+    new_conf: str
+    new_mastered: bool
+    if confidence is not None:
+        conf_str = confidence.strip().lower() if isinstance(confidence, str) else ""
+        if conf_str not in VALID_CONFIDENCE:
+            raise NotebookError(400, "'confidence' alanı 'easy', 'medium' veya 'hard' olmalı.")
+        new_conf = conf_str
+        new_mastered = conf_str == "easy"
+    else:
+        if not isinstance(mastered, bool):
+            raise NotebookError(400, "'mastered' alanı true/false veya 'confidence' alanı gerekli.")
+        new_mastered = bool(mastered)
+        new_conf = "easy" if new_mastered else "hard"
     with _nb_lock:
         nb = _load_raw_unlocked(notebooks_dir, nb_id)
         target: dict[str, Any] | None = None
         for fc in nb.get("flashcards") or []:
             if isinstance(fc, dict) and fc.get("id") == fc_id:
-                fc["mastered"] = mastered
+                fc["mastered"] = new_mastered
+                fc["confidence"] = new_conf
                 target = _clean_flashcard(fc)
                 break
         if target is None:
@@ -849,6 +883,7 @@ def generate_pack_from_notebook(
     focus_topics: str | None = None,
     model: str | None = None,
     custom_command: str | None = None,
+    subject: str | None = None,
 ) -> dict[str, Any]:
     with _nb_lock:
         nb = _load_raw_unlocked(notebooks_dir, nb_id)
@@ -868,8 +903,112 @@ def generate_pack_from_notebook(
         custom_command=custom_command,
         packs_dir=packs_dir,
         question_mode=question_mode,
+        subject=subject,
     )
     return res
+
+
+# --------------------------------------------------------------------------- bundle export / import
+
+def export_notebook_raw(notebooks_dir: Path, nb_id: str) -> dict[str, Any]:
+    """Return a detached copy of the full raw notebook JSON for bundle export."""
+    with _nb_lock:
+        nb = _load_raw_unlocked(notebooks_dir, nb_id)
+        return json.loads(json.dumps(nb, ensure_ascii=False))
+
+
+def import_bundle_notebook(notebooks_dir: Path, raw_nb: Any) -> dict[str, Any]:
+    """Validate, sanitize, assign a fresh ID, and atomically save an imported notebook."""
+    if not isinstance(raw_nb, dict):
+        raise NotebookError(400, "İçe aktarılacak defter verisi geçersiz.")
+    clean_title = str(raw_nb.get("title") or "").strip()[:160]
+    if not clean_title:
+        raise NotebookError(400, "Defter paketinde geçerli 'title' alanı gerekli.")
+    clean_desc = str(raw_nb.get("description") or "").strip()[:1000]
+    now = _now_iso()
+    nb_id = f"nb_imp_{int(time.time())}_{_slugify(clean_title, 18)}_{secrets.token_hex(2)}"
+
+    clean_sources: list[dict[str, Any]] = []
+    for idx, src in enumerate(raw_nb.get("sources") or [], 1):
+        if not isinstance(src, dict):
+            continue
+        text = str(src.get("text") or "").strip()
+        if not text:
+            continue
+        if len(text) > MAX_SOURCE_TEXT_CHARS:
+            text = text[:MAX_SOURCE_TEXT_CHARS]
+        skind = str(src.get("kind") or "text").strip().lower()
+        if skind not in VALID_SOURCE_KINDS:
+            skind = "text"
+        s_obj: dict[str, Any] = {
+            "id": f"src_{secrets.token_hex(4)}",
+            "name": (str(src.get("name") or f"Kaynak #{idx}").strip() or f"Kaynak #{idx}")[:160],
+            "kind": skind,
+            "text": text,
+            "chars": len(text),
+            "preview": _make_preview(text),
+            "added_at": str(src.get("added_at") or now),
+        }
+        s_url = str(src.get("url") or "").strip()
+        if s_url:
+            s_obj["url"] = s_url[:1000]
+        clean_sources.append(s_obj)
+
+    clean_cards: list[dict[str, Any]] = []
+    for fc in raw_nb.get("flashcards") or []:
+        if not isinstance(fc, dict):
+            continue
+        front = str(fc.get("front") or "").strip()
+        back = str(fc.get("back") or "").strip()
+        if not front or not back:
+            continue
+        cleaned = _clean_flashcard(fc)
+        cleaned["id"] = f"fc_{secrets.token_hex(4)}"
+        cleaned["front"] = front
+        cleaned["back"] = back
+        cleaned["topic"] = (cleaned["topic"] or "Genel")[:80]
+        clean_cards.append(cleaned)
+
+    clean_chat: list[dict[str, Any]] = []
+    for msg in (raw_nb.get("chat") or [])[-MAX_CHAT_MESSAGES:]:
+        if not isinstance(msg, dict):
+            continue
+        role = str(msg.get("role") or "").strip().lower()
+        text = str(msg.get("text") or "").strip()
+        if role not in ("user", "assistant") or not text:
+            continue
+        entry: dict[str, Any] = {
+            "role": role,
+            "text": text,
+            "ts": str(msg.get("ts") or now),
+        }
+        if msg.get("provider_used"):
+            entry["provider_used"] = str(msg["provider_used"])
+        clean_chat.append(entry)
+
+    raw_sg = raw_nb.get("study_guide")
+    study_guide: dict[str, Any] | None = None
+    if isinstance(raw_sg, dict) and str(raw_sg.get("markdown") or "").strip():
+        study_guide = {
+            "markdown": str(raw_sg.get("markdown") or "").strip(),
+            "provider_used": str(raw_sg.get("provider_used") or ""),
+            "generated_at": str(raw_sg.get("generated_at") or now),
+        }
+
+    saved = {
+        "id": nb_id,
+        "title": clean_title,
+        "description": clean_desc,
+        "created_at": now,
+        "updated_at": now,
+        "sources": clean_sources,
+        "study_guide": study_guide,
+        "flashcards": clean_cards,
+        "chat": clean_chat,
+    }
+    with _nb_lock:
+        _save_raw_unlocked(notebooks_dir, saved)
+    return saved
 
 
 # --------------------------------------------------------------------------- Google NotebookLM Cloud bridge

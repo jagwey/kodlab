@@ -8,6 +8,18 @@ Lunax Note; ders notlarınızı, PDF'lerinizi, web bağlantılarınızı ve Goog
 
 ---
 
+## v3.1.0 Yenilikleri
+
+- **>20 MB Akıllı Sıkıştırma & Paylaşım (`/api/compress-file`):** 20 MB üstü büyük dosyalar yüklenirken otomatik `gzip` ile aktarılır; ayrıca PDF dosyaları Ghostscript ile optimize edilip diğer büyük dosyalar yüksek oranlı `.zip` arşivine sıkıştırılarak paylaşım limitlerinin (<18–20 MB) altına indirilir.
+- **Genişletilmiş Belge Ayrıştırıcıları (`/api/extract-file`):** `.pdf`, `.py`, `.md`, `.txt`, `.ipynb` yanında artık `.pptx`, `.docx`, `.odt`, `.odp` ve çoklu belge içeren `.zip` arşivleri doğrudan okunur (gzip içerik kodlaması destekli).
+- **`.lunax.zip` Dışa / İçe Aktarma:** Sınav paketleri (`/api/export/pack/<id>`) ve çalışma defterleri, içinde `bundle.json` ve okunabilir `.md` çıktısıyla birlikte taşınabilir `.lunax.zip` arşivi olarak dışa ve içe aktarılabilir.
+- **Çoklu Ders Desteği:** Python yanında Matematik, Fizik, Tarih, Biyoloji ve diğer genel dersler için soru ve çalışma defteri üretimi.
+- **Analiz Görünümü (`/api/analytics`):** Çalışma serisi (`streak_days`), günlük ve toplam istatistikler, son 7 gün grafiği, konu bazlı performans (`topics`) ve zayıf konu tespiti (`weak_topics`).
+- **Pomodoro Odak Sayacı:** Üst çubukta yerleşik Pomodoro sayacı ile çalışma/mola döngüsü takibi.
+- **3 Seviyeli Bilgi Kartları (Flashcards):** *Tekrar Et / Emin Değilim / Biliyorum* değerlendirmesiyle 3 seviyeli ustalık takibi.
+
+---
+
 ## Öne Çıkan Özellikler (v3.0.0)
 
 ### 1. Test Stüdyosu & Sırayla Soru-Soru Akış
@@ -41,13 +53,13 @@ Hazır paketleri [GitHub Releases](https://github.com/jagwey/kodlab/releases) sa
 
 | Platform | Paket | Özellik |
 | --- | --- | --- |
-| **Fedora Linux** *(Öncelikli)* | `lunax-note-3.0.0-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`lunax-note`), masaüstü ikonu, `/usr/bin/lunax-note-server` ve `systemd --user` servisi |
+| **Fedora Linux** *(Öncelikli)* | `lunax-note-3.1.0-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`lunax-note`), masaüstü ikonu, `/usr/bin/lunax-note-server`, `systemd --user` servisi ve opsiyonel `ghostscript` PDF sıkıştırma desteği |
 | **Windows 10/11** | `LunaxNote-Windows-x64.exe` | Tek dosyalık taşınabilir uygulama (WebView2 yerel pencere + Python arka ucu) |
 | **Android** | `LunaxNote-Android.apk` | Çevrimdışı 12 soruluk Python Quiz + Flashcard, telefondan Gemini/Claude API ile test/kart üretimi ve aynı Wi-Fi'dan PC Lunax Note (`--lan`) bağlantısı |
 
 ### Fedora `.rpm` Kurulumu (Önerilen)
 ```bash
-sudo dnf install ./lunax-note-3.0.0-1.fc*.noarch.rpm
+sudo dnf install ./lunax-note-3.1.0-1.fc*.noarch.rpm
 lunax-note
 ```
 
@@ -65,7 +77,7 @@ bash packaging/fedora/build_rpm.sh   # Yerel .noarch.rpm paketi üret (dist/ alt
 
 | Dosya / Dizin | Sorumluluk |
 | --- | --- |
-| `server.py` | Yerel/LAN HTTP API (`3.0.0`), salt okunur `/usr/share/lunax-note` uyumu, CORS |
+| `server.py` | Yerel/LAN HTTP API (`3.1.0`), gzip/ZIP+Ghostscript sıkıştırma, `.pptx`/`.docx`/`.odt`/`.odp`/`.zip` ayrıştırıcı, `.lunax.zip` dışa/içe aktarma, `/api/analytics`, salt okunur `/usr/share/lunax-note` uyumu, CORS |
 | `providers.py` | Çoklu CLI (`claude`, `gemini`, `codex`, `agy`, özel) + HTTPS API (`gemini_api`, `claude_api`) + otomatik failover |
 | `credentials.py` | `0600` izinli yerel anahtar/GCP/OAuth deposu |
 | `notebooks.py` | NotebookLM tarzı çalışma defterleri, URL kazıyıcı, rehber/flashcard/sohbet + Google Discovery Engine API |

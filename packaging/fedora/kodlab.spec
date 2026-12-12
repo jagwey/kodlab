@@ -1,5 +1,5 @@
 Name:           lunax-note
-Version:        3.0.0
+Version:        3.1.0
 Release:        1%{?dist}
 Summary:        Lunax Note — Yerel AI Çalışma Defteri, Test Stüdyosu ve Python IDE
 
@@ -15,6 +15,7 @@ Requires:       gtk4
 Requires:       libadwaita
 Requires:       webkitgtk6.0
 Requires:       poppler-utils
+Recommends:     ghostscript
 
 %description
 Lunax Note, tamamen yerel çalışan NotebookLM tarzı çalışma defteri, yapay zekâ
@@ -115,5 +116,11 @@ EOF
 %{_userunitdir}/lunax-note.service
 
 %changelog
+* Sat Dec 12 2026 Jagwey <jagwey@users.noreply.github.com> - 3.1.0-1
+- >20 MB otomatik gzip/ZIP ve Ghostscript sıkıştırma (/api/compress-file)
+- .pptx, .docx, .odt, .odp ve .zip dosya ayrıştırıcıları
+- .lunax.zip paket ve çalışma defteri dışa/içe aktarma
+- Çoklu ders desteği, Pomodoro sayacı, Analiz görünümü (/api/analytics) ve 3 seviyeli flashcard
+
 * Sat Dec 12 2026 Jagwey <jagwey@users.noreply.github.com> - 3.0.0-1
 - Lunax Note 3.0.0 Fedora GTK4 + Libadwaita + WebKit6 native desktop RPM release

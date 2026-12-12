@@ -55,6 +55,11 @@
     <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7.5 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.6 4.5 4.5 0 0 0 7.5 18.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
     <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3.5 9.5a12 12 0 0 1 17 0M6.5 12.8a7.5 7.5 0 0 1 11 0M9.6 16a3.2 3.2 0 0 1 4.8 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></symbol>
     <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-7.5-6 16-2.6-6.6L4 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19.5h16M7 16v-5M12 16V7M17 16v-8.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 3h5M12 3v3M12 13.5l3-2.5M17.5 7.5l1.5-1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6" cy="12" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="18" cy="18.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.3 10.8l7.4-4.1M8.3 13.2l7.4 4.1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 11.5L12 16l4.5-4.5M4.5 16v2.5A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5V16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-zip" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 4v2M12 8v2M12 12v2M10 14h4v3a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   </svg>
 
   <div id="app" class="app">
@@ -93,10 +98,33 @@
 
       <nav class="view-nav" aria-label="Görünüm">
         <button id="navStudioBtn" class="nav-pill" type="button" aria-pressed="true"><svg class="icon"><use href="#i-flask"/></svg><span class="lbl">Stüdyo</span></button>
-        <button id="navNotebooksBtn" class="nav-pill" type="button" aria-pressed="false"><svg class="icon"><use href="#i-notebook"/></svg><span class="lbl">Çalışma Defterleri</span><span id="navNotebooksCount" class="nav-count mono">0</span></button>
+        <button id="navNotebooksBtn" class="nav-pill" type="button" aria-pressed="false"><svg class="icon"><use href="#i-notebook"/></svg><span class="lbl">Defterler</span><span id="navNotebooksCount" class="nav-count mono">0</span></button>
+        <button id="navAnalyticsBtn" class="nav-pill" type="button" aria-pressed="false"><svg class="icon"><use href="#i-chart"/></svg><span class="lbl">Analiz</span></button>
       </nav>
 
       <span class="topbar-spacer"></span>
+
+      <div class="pomo-wrap">
+        <button id="pomodoroPill" class="pill pomo-pill" type="button" aria-expanded="false" aria-haspopup="dialog" title="Pomodoro Odak Zamanlayıcısı">
+          <span id="pomodoroDot" class="status-dot off"></span>
+          <svg class="icon"><use href="#i-timer"/></svg>
+          <span id="pomodoroTime" class="mono">25:00</span>
+        </button>
+        <div id="pomodoroPopover" class="pomo-popover" role="dialog" aria-label="Pomodoro Zamanlayıcı" hidden>
+          <div class="pomo-pop-head">
+            <strong><svg class="icon accent"><use href="#i-timer"/></svg><span id="pomoModeLabel">Odak Seansı</span></strong>
+          </div>
+          <div class="pomo-presets" role="radiogroup" aria-label="Süre seçimi">
+            <button class="chip pomo-preset" type="button" role="radio" data-mins="25" aria-checked="true">25 dk Odak</button>
+            <button class="chip pomo-preset" type="button" role="radio" data-mins="50" aria-checked="false">50 dk Derin</button>
+            <button class="chip pomo-preset" type="button" role="radio" data-mins="5" aria-checked="false">5 dk Mola</button>
+          </div>
+          <div class="pomo-pop-actions">
+            <button id="pomoToggleBtn" class="btn btn-primary btn-sm" type="button">Başlat</button>
+            <button id="pomoResetBtn" class="btn btn-ghost btn-sm" type="button">Sıfırla</button>
+          </div>
+        </div>
+      </div>
 
       <div id="globalProgress" class="pill progress-pill" title="Tüm paketlerdeki ilerleme">
         <svg class="icon accent"><use href="#i-trophy"/></svg>
@@ -135,9 +163,9 @@
                 <svg class="icon icon-lg"><use href="#i-upload"/></svg>
                 <div>
                   <strong>Dosyanı sürükle bırak</strong> ya da <span class="link">bilgisayardan seç</span>
-                  <div class="muted small">.pdf .py .md .txt .ipynb .json .csv · en fazla 20 MB</div>
+                  <div class="muted small">.pdf · .pptx · .docx · .zip · .py · .md · 150 MB'a kadar · &gt;20 MB otomatik gzip</div>
                 </div>
-                <input id="fileInput" type="file" accept=".pdf,.py,.md,.txt,.ipynb,.json,.csv,text/*,application/pdf" hidden>
+                <input id="fileInput" type="file" accept=".pdf,.pptx,.docx,.odt,.odp,.zip,.py,.md,.txt,.ipynb,.json,.csv,.html,.htm,text/*,application/pdf,application/zip" hidden>
               </div>
 
               <div class="preset-row">
@@ -164,6 +192,17 @@
                 </span>
                 <div id="genProviderPills" class="provider-pills" role="radiogroup" aria-label="AI aracı"></div>
                 <p id="genCustomHint" class="muted small" hidden>Özel CLI komutu AI Bağlantıları penceresinden ayarlanır.</p>
+              </div>
+
+              <div class="field">
+                <span class="field-label">Ders / Alan</span>
+                <div id="subjectChips" class="chip-group" role="radiogroup" aria-label="Ders veya alan">
+                  <button class="chip" type="button" role="radio" data-subject="auto" aria-checked="true">Otomatik</button>
+                  <button class="chip" type="button" role="radio" data-subject="code" aria-checked="false">Yazılım</button>
+                  <button class="chip" type="button" role="radio" data-subject="math" aria-checked="false">Matematik</button>
+                  <button class="chip" type="button" role="radio" data-subject="science" aria-checked="false">Fen / Bilim</button>
+                  <button class="chip" type="button" role="radio" data-subject="verbal" aria-checked="false">Sözel</button>
+                </div>
               </div>
 
               <div class="field">
@@ -249,12 +288,22 @@
         <section class="packs-section" aria-labelledby="packsTitle">
           <header class="packs-head">
             <h2 id="packsTitle"><svg class="icon accent"><use href="#i-grid"/></svg>Test Paketlerim <span id="packsCount" class="count-chip mono">0</span></h2>
-            <div id="packFilters" class="tabs" role="tablist" aria-label="Paket filtresi">
-              <button class="tab" type="button" role="tab" data-filter="all">Tümü</button>
-              <button class="tab" type="button" role="tab" data-filter="mcq">Çoktan Seçmeli</button>
-              <button class="tab" type="button" role="tab" data-filter="code">Kod Yazmalı</button>
-              <button class="tab" type="button" role="tab" data-filter="mixed">Karışık</button>
-              <button class="tab" type="button" role="tab" data-filter="mine">AI Ürettiklerim</button>
+            <div class="packs-toolbar">
+              <button id="compressShareBtn" class="btn btn-sm btn-ghost" type="button" title="Büyük dosyayı (&gt;20 MB) sıkıştırıp .zip olarak indir">
+                <svg class="icon"><use href="#i-zip"/></svg><span>Dosya Sıkıştır (&gt;20 MB)</span>
+              </button>
+              <button id="importBundleBtn" class="btn btn-sm btn-secondary" type="button" title="Paylaşılan .lunax.zip veya .json paket/defteri içe aktar">
+                <svg class="icon"><use href="#i-download"/></svg><span>İçe Aktar</span>
+              </button>
+              <input id="compressFileInput" type="file" hidden>
+              <input id="importBundleInput" type="file" accept=".zip,.json" hidden>
+              <div id="packFilters" class="tabs" role="tablist" aria-label="Paket filtresi">
+                <button class="tab" type="button" role="tab" data-filter="all">Tümü</button>
+                <button class="tab" type="button" role="tab" data-filter="mcq">Çoktan Seçmeli</button>
+                <button class="tab" type="button" role="tab" data-filter="code">Kod Yazmalı</button>
+                <button class="tab" type="button" role="tab" data-filter="mixed">Karışık</button>
+                <button class="tab" type="button" role="tab" data-filter="mine">AI Ürettiklerim</button>
+              </div>
             </div>
           </header>
           <div id="packGrid" class="pack-grid"><div class="muted small">Paketler yükleniyor…</div></div>
@@ -270,6 +319,9 @@
           <h1 id="playerPackTitle" class="player-title"></h1>
           <span id="playerQBadge" class="tag mono">Soru 0 / 0</span>
           <span class="bar-spacer"></span>
+          <button id="flagBtn" class="btn btn-sm btn-ghost flag-btn" type="button" aria-pressed="false" title="Soruyu daha sonra tekrar bakmak için işaretle">
+            <svg class="icon"><use href="#i-flag"/></svg><span class="lbl">Sonra Bak</span>
+          </button>
           <button id="examToggle" class="switch" type="button" role="switch" aria-checked="false" title="Sınav Modu: süreli deneme; ipucu, çözüm ve AI Koç kilitli">
             <span class="switch-track"><span class="switch-thumb"></span></span><span class="lbl">Sınav Modu</span>
           </button>
@@ -291,7 +343,7 @@
               <span class="code-lang">python</span>
             </div>
             <div id="mcqOptions" class="mcq-options" role="radiogroup" aria-label="Şıklar"></div>
-            <p id="mcqKeysHint" class="muted small mcq-keys">Şık seçmek için <kbd>1</kbd>–<kbd>4</kbd> ya da <kbd>A</kbd>–<kbd>D</kbd>, onaylamak için <kbd>Enter</kbd>.</p>
+            <p id="mcqKeysHint" class="muted small mcq-keys">Kısayol: <kbd>1</kbd>–<kbd>4</kbd> şık · <kbd>Enter</kbd> kontrol/ileri · <kbd>←</kbd>/<kbd>→</kbd> soru geçişi</p>
 
             <div id="mcqBanner" class="mcq-banner" hidden></div>
 
@@ -538,7 +590,7 @@
           </div>
 
           <div id="nbDetail" class="nb-detail" hidden>
-            <header class="nb-detail-head">
+            <header id="nbDetailHead" class="nb-detail-head">
               <div class="nb-detail-title-wrap">
                 <h1 id="nbTitle" class="nb-title"></h1>
                 <p id="nbDesc" class="muted small nb-desc"></p>
@@ -546,6 +598,7 @@
               </div>
               <div class="nb-detail-actions">
                 <button id="nbGeneratePackBtn" class="btn btn-primary btn-sm" type="button"><svg class="icon"><use href="#i-spark"/></svg>Bu Defterden Test Üret</button>
+                <button id="nbExportBtn" class="btn btn-secondary btn-sm" type="button" title="Defteri .lunax.zip olarak dışa aktar"><svg class="icon"><use href="#i-share"/></svg>Paylaş (.zip)</button>
                 <button id="nbDeleteBtn" class="icon-btn danger-hover" type="button" title="Defteri sil" aria-label="Defteri sil"><svg class="icon"><use href="#i-trash"/></svg></button>
               </div>
             </header>
@@ -574,6 +627,16 @@
                     <span class="muted small">Tüm kaynaklar birleştirilip interaktif sınav paketine dönüştürülür.</span>
                   </div>
                   <div class="nb-pack-controls">
+                    <label class="field">
+                      <span class="field-label">Ders / Alan</span>
+                      <select id="nbPackSubject" class="input">
+                        <option value="auto" selected>Otomatik</option>
+                        <option value="code">Yazılım</option>
+                        <option value="math">Matematik</option>
+                        <option value="science">Fen / Bilim</option>
+                        <option value="verbal">Sözel</option>
+                      </select>
+                    </label>
                     <label class="field">
                       <span class="field-label">Soru Tipi</span>
                       <select id="nbPackMode" class="input">
@@ -619,14 +682,19 @@
 
                 <div class="nb-add-grid">
                   <div class="card nb-add-card">
-                    <h3><svg class="icon"><use href="#i-upload"/></svg>Dosya &amp; URL Ekle</h3>
+                    <div class="nb-add-card-head">
+                      <h3><svg class="icon"><use href="#i-upload"/></svg>Dosya &amp; URL Ekle</h3>
+                      <button id="nbCompressShareBtn" class="btn btn-ghost btn-sm" type="button" title="Büyük dosyayı (&gt;20 MB) sıkıştırıp .zip olarak indir">
+                        <svg class="icon"><use href="#i-zip"/></svg>Büyük Dosya Sıkıştır
+                      </button>
+                    </div>
                     <div id="nbDropZone" class="drop-zone nb-drop-zone" tabindex="0" role="button" aria-label="Kaynak dosyaları seç veya sürükle bırak">
                       <svg class="icon icon-lg"><use href="#i-upload"/></svg>
                       <div>
                         <strong>Birden fazla dosya bırak</strong> ya da <span class="link">seç</span>
-                        <div class="muted small">.pdf .py .md .txt .ipynb .json .csv</div>
+                        <div class="muted small">.pdf · .pptx · .docx · .zip · .py · .md · 150 MB'a kadar · &gt;20 MB otomatik gzip</div>
                       </div>
-                      <input id="nbFileInput" type="file" multiple accept=".pdf,.py,.md,.txt,.ipynb,.json,.csv,text/*,application/pdf" hidden>
+                      <input id="nbFileInput" type="file" multiple accept=".pdf,.pptx,.docx,.odt,.odp,.zip,.py,.md,.txt,.ipynb,.json,.csv,.html,.htm,text/*,application/pdf,application/zip" hidden>
                     </div>
                     <form id="nbUrlForm" class="nb-url-row">
                       <input id="nbUrlInput" class="input" type="url" placeholder="https://… ders sayfası veya doküman bağlantısı" required>
@@ -694,7 +762,12 @@
                     </select>
                   </label>
                   <button id="nbFcGenBtn" class="btn btn-primary btn-sm" type="button"><svg class="icon"><use href="#i-spark"/></svg>Flashcard Üret</button>
-                  <button id="nbFcFilterBtn" class="btn btn-ghost btn-sm" type="button" aria-pressed="false"><svg class="icon"><use href="#i-target"/></svg>Sadece Tekrar</button>
+                  <div id="nbFcFilters" class="chip-group fc-filter-chips" role="tablist" aria-label="Kart filtresi">
+                    <button class="chip" type="button" role="tab" data-fc-filter="all" aria-checked="true">Tümü</button>
+                    <button class="chip" type="button" role="tab" data-fc-filter="pending" aria-checked="false">Bekleyenler</button>
+                    <button class="chip" type="button" role="tab" data-fc-filter="hard" aria-checked="false">Zorlar</button>
+                    <button class="chip" type="button" role="tab" data-fc-filter="mastered" aria-checked="false">Biliyorum</button>
+                  </div>
                   <span class="bar-spacer"></span>
                   <span id="nbFcMeta" class="muted small mono"></span>
                 </div>
@@ -738,8 +811,9 @@
                   <div class="fc-controls">
                     <button id="nbFcPrevBtn" class="btn btn-ghost" type="button"><svg class="icon"><use href="#i-left"/></svg>Önceki</button>
                     <div class="fc-grade-btns">
-                      <button id="nbFcRetryBtn" class="btn btn-outline-danger" type="button"><svg class="icon"><use href="#i-reset"/></svg>Tekrar Et</button>
-                      <button id="nbFcMasterBtn" class="btn btn-emerald" type="button"><svg class="icon"><use href="#i-check"/></svg>Biliyorum</button>
+                      <button id="fcHardBtn" class="btn btn-outline-danger fc-conf-btn" type="button" data-conf="hard" aria-pressed="false"><svg class="icon"><use href="#i-reset"/></svg>Zor · Tekrar</button>
+                      <button id="fcMedBtn" class="btn btn-amber-outline fc-conf-btn" type="button" data-conf="medium" aria-pressed="false"><svg class="icon"><use href="#i-clock"/></svg>Orta</button>
+                      <button id="fcEasyBtn" class="btn btn-emerald fc-conf-btn" type="button" data-conf="easy" aria-pressed="false"><svg class="icon"><use href="#i-check"/></svg>Biliyorum ✓</button>
                     </div>
                     <button id="nbFcNextBtn" class="btn btn-ghost" type="button">Sonraki<svg class="icon"><use href="#i-right"/></svg></button>
                   </div>
@@ -768,6 +842,75 @@
                 </form>
               </section>
             </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- ============================ VIEW 5 · ANALYTICS ============================ -->
+    <main id="analyticsView" class="view analytics-view" aria-label="Analiz" hidden>
+      <div class="studio-inner analytics-inner">
+        <header class="analytics-head">
+          <div>
+            <h1 class="hero-title"><svg class="icon accent"><use href="#i-chart"/></svg>Ders &amp; Konu Analizi</h1>
+            <p class="muted small">Günlük çalışma serin, son 7 günlük aktiviten, odak süren ve konu hakimiyeti haritan.</p>
+          </div>
+          <button id="analyticsRefreshBtn" class="btn btn-sm btn-ghost" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Yenile</button>
+        </header>
+
+        <section class="analytics-kpis" aria-label="Özet metrikler">
+          <div class="kpi-card">
+            <span class="stat-label">Günlük Seri</span>
+            <strong id="statStreak" class="kpi-value mono">0 gün</strong>
+            <span id="statStreakSub" class="muted small">Bugün henüz çözüm yok</span>
+          </div>
+          <div class="kpi-card">
+            <span class="stat-label">Genel İsabet</span>
+            <strong id="statAccuracy" class="kpi-value mono">%0</strong>
+            <span id="statAccuracySub" class="muted small mono">0 / 0 soru</span>
+          </div>
+          <div class="kpi-card">
+            <span class="stat-label">Odak Süresi</span>
+            <strong id="statFocusMins" class="kpi-value mono">0 dk</strong>
+            <span id="statFocusSub" class="muted small mono">Bugün 0 dk</span>
+          </div>
+          <div class="kpi-card">
+            <span class="stat-label">Kart Ustalığı</span>
+            <strong id="statFlashcards" class="kpi-value mono">0/0</strong>
+            <span id="statFlashcardsSub" class="muted small mono">0 defter</span>
+          </div>
+        </section>
+
+        <section class="analytics-grid">
+          <div class="card analytics-card">
+            <div class="analytics-card-head">
+              <h3><svg class="icon accent"><use href="#i-chart"/></svg>Son 7 Gün Aktivite</h3>
+              <span class="muted small">Çözülen soru &amp; odak dk</span>
+            </div>
+            <div id="analyticsChart" class="analytics-chart">
+              <div class="muted small">Veriler yükleniyor…</div>
+            </div>
+          </div>
+
+          <div id="analyticsWeakBox" class="card analytics-card analytics-weak-card">
+            <div class="analytics-card-head">
+              <h3><svg class="icon accent"><use href="#i-target"/></svg>Zayıf Konulardan Telafi</h3>
+            </div>
+            <p id="analyticsWeakDesc" class="muted small">İsabet oranı düşük veya yarım kalan konular burada toplanır.</p>
+            <div id="analyticsWeakTags" class="analytics-weak-tags"></div>
+            <button id="analyticsRemedialBtn" class="btn btn-primary" type="button">
+              <svg class="icon"><use href="#i-spark"/></svg>Zayıf Konulardan Telafi Testi Hazırla
+            </button>
+          </div>
+        </section>
+
+        <section class="card analytics-card">
+          <div class="analytics-card-head">
+            <h3><svg class="icon accent"><use href="#i-layers"/></svg>Konu Hakimiyeti Haritası</h3>
+            <span class="muted small">Kırmızı &lt;%50 · Sarı %50–79 · Yeşil ≥%80</span>
+          </div>
+          <div id="analyticsTopics" class="analytics-topics">
+            <div class="muted small">Konular yükleniyor…</div>
           </div>
         </section>
       </div>

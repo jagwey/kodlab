@@ -108,11 +108,14 @@
     exam: 'kodlab.exam',
     layout: 'kodlab.layout',
     genMode: 'kodlab.genMode',
+    genSubject: 'kodlab.genSubject',
     genCount: 'kodlab.genCount',
     genDiff: 'kodlab.genDiff',
     packFilter: 'kodlab.packFilter',
     activeNotebook: 'kodlab.activeNotebook',
     nbTab: 'kodlab.nbTab',
+    pomodoro: 'lunax_pomodoro_v1',
+    flags: 'lunax_flags_v1',
     code: (p, q) => `kodlab.code.${p}.${q}`,
     codePrefix: (p) => `kodlab.code.${p}.`,
   };
@@ -137,8 +140,10 @@
   const MODE_LABELS = { mcq: 'Çoktan Seçmeli', code: 'Kod Yazmalı', mixed: 'Karışık' };
   const PACK_FILTERS = ['all', 'mcq', 'code', 'mixed', 'mine'];
   const GEN_MODES = ['mcq', 'code', 'mixed'];
+  const GEN_SUBJECTS = ['auto', 'code', 'math', 'science', 'verbal'];
   const GEN_COUNTS = [3, 5, 8, 10];
   const GEN_DIFFS = ['karışık', 'kolay', 'orta', 'zor'];
+  const FC_FILTERS = ['all', 'pending', 'hard', 'mastered'];
   const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
   const providerLabel = (id) => PROVIDER_LABELS[id] || (id ? String(id) : 'AI');
@@ -148,16 +153,17 @@
    * DOM references (every id here exists in index.html)
    * ------------------------------------------------------------------ */
   const DOM_IDS = `
-    app brandHome appVersion navStudioBtn navNotebooksBtn navNotebooksCount
+    app brandHome appVersion navStudioBtn navNotebooksBtn navNotebooksCount navAnalyticsBtn
+    pomodoroPill pomodoroDot pomodoroTime pomodoroPopover pomoModeLabel pomoToggleBtn pomoResetBtn
     globalProgress globalBar globalSolved globalPoints
     providersPill providersDot providersLabel cheatsheetBtn
 
     studioView heroTitle generateForm dropZone fileInput presetList sourceMeta sourceClearBtn sourceText
-    genOpenProviders genProviderPills genCustomHint modeCards countChips diffChips genAdvanced
+    genOpenProviders genProviderPills genCustomHint subjectChips modeCards countChips diffChips genAdvanced
     genTitle genFocus genModel genError genSubmitBtn genLoading genElapsed genLoadingText genCancelBtn
-    packsTitle packsCount packFilters packGrid
+    packsTitle packsCount compressShareBtn importBundleBtn compressFileInput importBundleInput packFilters packGrid
 
-    playerView backToStudioBtn playerPackTitle playerQBadge examToggle examTimer examTimerText
+    playerView backToStudioBtn playerPackTitle playerQBadge flagBtn examToggle examTimer examTimerText
     finishTestBtn stepper prevQBtn qCounter nextQBtn
 
     mcqStage mcqBadges mcqTitle mcqPrompt mcqSnippetWrap mcqSnippet mcqOptions mcqKeysHint mcqBanner
@@ -176,17 +182,21 @@
     resAccuracyBar resAccuracyText resRetryWrongBtn resAiWeakBtn resRestartBtn resStudioBtn resBreakdown
 
     notebooksView nbListCount nbNewBtn nbImportNlmBtn nbNewForm nbNewTitle nbNewDesc nbNewCancelBtn
-    nbNewCreateBtn nbList nbEmpty nbEmptyNewBtn nbEmptyNlmBtn nbDetail nbTitle nbDesc nbMeta
-    nbGeneratePackBtn nbDeleteBtn nbTabSources nbTabSourcesCount nbTabGuide nbTabFlashcards
-    nbTabFlashcardsCount nbTabChat nbTabChatCount nbPanelSources nbPackBox nbPackMode nbPackCount
+    nbNewCreateBtn nbList nbEmpty nbEmptyNewBtn nbEmptyNlmBtn nbDetail nbDetailHead nbTitle nbDesc nbMeta
+    nbGeneratePackBtn nbExportBtn nbDeleteBtn nbTabSources nbTabSourcesCount nbTabGuide nbTabFlashcards
+    nbTabFlashcardsCount nbTabChat nbTabChatCount nbPanelSources nbPackBox nbPackSubject nbPackMode nbPackCount
     nbPackDiff nbPackFocus nbPackGenBtn nbPackLoading nbPackElapsed nbPackCancelBtn nbPackError
-    nbDropZone nbFileInput nbUrlForm nbUrlInput nbUrlAddBtn nbPresetList nbTextForm nbTextName
+    nbCompressShareBtn nbDropZone nbFileInput nbUrlForm nbUrlInput nbUrlAddBtn nbPresetList nbTextForm nbTextName
     nbTextInput nbTextAddBtn nbSourcesSummary nbSourcesList nbPanelGuide nbGuideGenBtn nbGuideCopyBtn
     nbGuideMeta nbGuideError nbGuideLoading nbGuideElapsed nbGuideEmpty nbGuideBody nbPanelFlashcards
-    nbFcCount nbFcGenBtn nbFcFilterBtn nbFcMeta nbFcError nbFcLoading nbFcElapsed nbFcProgressWrap
+    nbFcCount nbFcGenBtn nbFcFilters nbFcMeta nbFcError nbFcLoading nbFcElapsed nbFcProgressWrap
     nbFcMasteryText nbFcMasteryBar nbFcEmpty nbFcDeck nbFcTopic nbFcStatusTag nbFcCounter nbFcCard
-    nbFcFront nbFcBack nbFcPrevBtn nbFcRetryBtn nbFcMasterBtn nbFcNextBtn nbFcDots nbPanelChat
+    nbFcFront nbFcBack nbFcPrevBtn fcHardBtn fcMedBtn fcEasyBtn nbFcNextBtn nbFcDots nbPanelChat
     nbChatStarters nbChatMessages nbChatEmpty nbChatForm nbChatInput nbChatSendBtn
+
+    analyticsView analyticsRefreshBtn statStreak statStreakSub statAccuracy statAccuracySub
+    statFocusMins statFocusSub statFlashcards statFlashcardsSub analyticsChart
+    analyticsWeakBox analyticsWeakDesc analyticsWeakTags analyticsRemedialBtn analyticsTopics
 
     providersModal providersTitle providersRefreshBtn defaultProviderGroup providersList
     credentialsForm credsGcloudBadge credGeminiKey credGeminiStatus credGeminiClear
@@ -213,10 +223,12 @@
    * ------------------------------------------------------------------ */
   const storedProvider = LS.get(K.provider, 'auto');
   const storedGenMode = LS.get(K.genMode, 'mixed');
+  const storedGenSubject = LS.get(K.genSubject, 'auto');
   const storedGenCount = parseInt(LS.get(K.genCount, '5'), 10);
   const storedGenDiff = LS.get(K.genDiff, 'karışık');
   const storedPackFilter = LS.get(K.packFilter, 'all');
   const storedNbTab = LS.get(K.nbTab, 'sources');
+  const storedFlags = LS.getJSON(K.flags, {});
   const state = {
     view: 'studio',
     providers: [],
@@ -238,6 +250,7 @@
     finishing: false,
     packFilter: PACK_FILTERS.includes(storedPackFilter) ? storedPackFilter : 'all',
     genMode: GEN_MODES.includes(storedGenMode) ? storedGenMode : 'mixed',
+    genSubject: GEN_SUBJECTS.includes(storedGenSubject) ? storedGenSubject : 'auto',
     genCount: GEN_COUNTS.includes(storedGenCount) ? storedGenCount : 5,
     genDiff: GEN_DIFFS.includes(storedGenDiff) ? storedGenDiff : 'karışık',
     lastResults: {},        // `${packId}/${qid}` -> run-tests response
@@ -256,6 +269,7 @@
     genAbort: null,
     genTimer: null,
     genSourceFilename: '',
+    genSourceMeta: '',
     presetsLoaded: false,
     cheatsheetLoaded: false,
     confirmResolve: null,
@@ -274,11 +288,20 @@
     nbTab: NB_TABS.includes(storedNbTab) ? storedNbTab : 'sources',
     nbFcIndex: 0,
     nbFcFlipped: false,
-    nbFcFilterUnmastered: false,
+    nbFcFilter: 'all',
     nbBusy: { source: false, guide: false, flashcards: false, chat: false, pack: false },
     nbTimers: { guide: null, flashcards: null, pack: null },
     nbPackAbort: null,
     nbSelectSeq: 0,
+    // v3.1 · Flags, Pomodoro, Analytics, Transfer
+    flags: storedFlags && typeof storedFlags === 'object' && !Array.isArray(storedFlags) ? storedFlags : {},
+    pomodoro: { modeMins: 25, isBreak: false, remainingSec: 25 * 60, running: false, endTs: null },
+    pomoTimer: null,
+    pomoOpen: false,
+    analytics: null,
+    analyticsLoading: false,
+    compressBusy: false,
+    importBusy: false,
   };
 
   const resultKey = (p, q) => `${p}/${q}`;
@@ -317,6 +340,212 @@
     }
     data.status = res.status;
     return data;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * v3.1 · Auto-Gzip Binary Uploader & File Transfer Helpers
+   * ------------------------------------------------------------------ */
+  const MAX_UPLOAD_BYTES = 150 * 1024 * 1024;
+
+  async function uploadFileAutoGzipRaw(url, file, extraHeaders = {}) {
+    if (!file) throw new Error('Dosya seçilmedi.');
+    if (file.size > MAX_UPLOAD_BYTES) {
+      throw new Error('Dosya 150 MB sınırını aşıyor.');
+    }
+    let body = file;
+    const headers = {
+      'Content-Type': 'application/octet-stream',
+      'X-Filename': encodeURIComponent(file.name || 'dosya'),
+      ...extraHeaders,
+    };
+    if (file.size > 2 * 1024 * 1024 && typeof CompressionStream === 'function') {
+      let dismissZipToast = null;
+      if (file.size > 10 * 1024 * 1024) {
+        dismissZipToast = toast('info', 'Dosya sıkıştırılıyor (gzip)…', `${file.name} (${fmtBytes(file.size)})`, { timeout: 0 });
+      }
+      try {
+        const gzBlob = await new Response(file.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+        if (gzBlob.size < file.size) {
+          body = gzBlob;
+          headers['Content-Encoding'] = 'gzip';
+          toast('info', 'Otomatik gzip sıkıştırma', `${fmtBytes(file.size)} → ${fmtBytes(gzBlob.size)}`, { timeout: 3000 });
+        }
+      } catch {
+        // Fallback to uncompressed upload if CompressionStream fails.
+      } finally {
+        if (dismissZipToast) dismissZipToast();
+      }
+    }
+    try {
+      return await fetch(url, { method: 'POST', headers, body });
+    } catch {
+      throw new Error('Sunucuya ulaşılamadı. Lunax Note sunucusu çalışıyor mu?');
+    }
+  }
+
+  async function uploadFileAutoGzip(url, file, extraHeaders = {}, { rawResponse = false } = {}) {
+    if (rawResponse) return uploadFileAutoGzipRaw(url, file, extraHeaders);
+    let res;
+    try {
+      res = await uploadFileAutoGzipRaw(url, file, extraHeaders);
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || 'Dosya yüklenemedi.' };
+    }
+    let data = null;
+    try {
+      const text = await res.text();
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = null;
+    }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return { ok: false, status: res.status, error: res.ok ? 'Sunucudan geçersiz yanıt geldi.' : `Sunucu hatası (HTTP ${res.status}).` };
+    }
+    if (!res.ok) {
+      if (data.ok !== false) data.ok = false;
+      if (!data.error) data.error = data.message || `Sunucu hatası (HTTP ${res.status}).`;
+    }
+    data.status = res.status;
+    return data;
+  }
+
+  function filenameFromDisposition(header, fallback) {
+    if (header) {
+      const utf8 = header.match(/filename\*\s*=\s*UTF-8''([^;\r\n]+)/i);
+      if (utf8 && utf8[1]) {
+        try { return decodeURIComponent(utf8[1].trim().replace(/^"|"$/g, '')); } catch { /* ignore */ }
+      }
+      const basic = header.match(/filename\s*=\s*"([^"]+)"/i) || header.match(/filename\s*=\s*([^;\r\n]+)/i);
+      if (basic && basic[1]) return basic[1].trim().replace(/^"|"$/g, '');
+    }
+    return fallback;
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = h('a', { href: url, download: filename || 'lunax-export.zip', style: 'display:none' });
+    document.body.append(a);
+    a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
+  }
+
+  async function downloadUrl(url, fallbackFilename) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        let errMsg = `İndirme başarısız (HTTP ${res.status}).`;
+        try {
+          const j = await res.json();
+          if (j && j.error) errMsg = j.error;
+        } catch { /* ignore */ }
+        toast('error', 'Dışa aktarılamadı', errMsg);
+        return false;
+      }
+      const blob = await res.blob();
+      const fname = filenameFromDisposition(res.headers.get('Content-Disposition'), fallbackFilename);
+      triggerBlobDownload(blob, fname);
+      toast('success', 'İndirildi', fname, { timeout: 2600 });
+      return true;
+    } catch {
+      toast('error', 'Sunucuya ulaşılamadı', 'Dosya indirilemedi.');
+      return false;
+    }
+  }
+
+  function formatExtractMeta(meta) {
+    if (!meta || typeof meta !== 'object') return '';
+    const parts = [];
+    if (Number(meta.slides) > 0) parts.push(`${fmtNum(meta.slides)} slayt`);
+    if (Number(meta.pages) > 0) parts.push(`${fmtNum(meta.pages)} sayfa`);
+    const filesN = Number(meta.files || meta.file_count || meta.entries || 0);
+    if (filesN > 0) parts.push(`${fmtNum(filesN)} dosya (.zip)`);
+    if (Number(meta.sheets) > 0) parts.push(`${fmtNum(meta.sheets)} tablo`);
+    if (!parts.length && Number(meta.paragraphs) > 0) parts.push(`${fmtNum(meta.paragraphs)} paragraf`);
+    return parts.join(' · ');
+  }
+
+  async function compressAndShareFile(file) {
+    if (!file || state.compressBusy) return;
+    state.compressBusy = true;
+    setRunBusy(D.compressShareBtn, true);
+    if (D.nbCompressShareBtn) setRunBusy(D.nbCompressShareBtn, true);
+    const dismissPending = toast('info', 'Dosya sıkıştırılıyor…', `${file.name} (${fmtBytes(file.size)})`, { timeout: 0 });
+    try {
+      const res = await uploadFileAutoGzipRaw('/api/compress-file?target_mb=18', file);
+      if (!res.ok) {
+        let msg = `Sıkıştırma başarısız (HTTP ${res.status}).`;
+        try {
+          const j = await res.json();
+          if (j && j.error) msg = j.error;
+        } catch { /* ignore */ }
+        toast('error', 'Dosya sıkıştırılamadı', msg);
+        return;
+      }
+      const blob = await res.blob();
+      const fallbackName = `${file.name.replace(/\.[^.]+$/, '') || 'dosya'}.zip`;
+      const fname = filenameFromDisposition(res.headers.get('Content-Disposition'), fallbackName);
+      const origBytes = Number(res.headers.get('X-Original-Bytes')) || file.size;
+      const outBytes = Number(res.headers.get('X-Output-Bytes')) || blob.size;
+      const method = res.headers.get('X-Compression-Method') || '';
+      const underLimit = res.headers.get('X-Under-Limit');
+      triggerBlobDownload(blob, fname);
+      const limitNote = underLimit === 'false' ? ' (18 MB hedefinin biraz üstünde kaldı)' : '';
+      toast('success', 'Hazır!',
+        `${fmtBytes(origBytes)} → ${fmtBytes(outBytes)} küçültüldü${method ? ` [${method}]` : ''} (${fname} indirildi, WhatsApp/Discord'da paylaşabilirsin)${limitNote}`,
+        { timeout: 6500 });
+    } catch (err) {
+      toast('error', 'Dosya sıkıştırılamadı', (err && err.message) || 'Bilinmeyen hata.');
+    } finally {
+      dismissPending();
+      state.compressBusy = false;
+      setRunBusy(D.compressShareBtn, false);
+      if (D.nbCompressShareBtn) setRunBusy(D.nbCompressShareBtn, false);
+      D.compressFileInput.value = '';
+    }
+  }
+
+  async function importBundleFile(file) {
+    if (!file || state.importBusy) return;
+    state.importBusy = true;
+    setRunBusy(D.importBundleBtn, true);
+    try {
+      const r = await uploadFileAutoGzip('/api/import/bundle', file);
+      if (!r.ok) {
+        toast('error', 'İçe aktarılamadı', r.error || 'Geçersiz .lunax.zip veya .json dosyası.');
+        return;
+      }
+      const item = r.item || {};
+      if (r.kind === 'pack') {
+        state.packFilter = 'all';
+        LS.set(K.packFilter, 'all');
+        await loadPacks();
+        if (item.id) {
+          const card = D.packGrid.querySelector(`[data-pack-id="${CSS.escape(item.id)}"]`);
+          if (card) {
+            card.classList.add('is-imported');
+            card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setTimeout(() => card.classList.remove('is-imported'), 3200);
+          }
+        }
+        toast('success', 'Paket içe aktarıldı', item.title || file.name, {
+          timeout: 5500,
+          action: item.id ? { label: 'Hemen Aç', run: () => openPack(item.id, { fresh: true }) } : null,
+        });
+      } else if (r.kind === 'notebook') {
+        await loadNotebooks({ selectId: item.id || null });
+        if (state.view !== 'notebooks') showView('notebooks');
+        if (item.id) await selectNotebook(item.id);
+        toast('success', 'Defter içe aktarıldı', item.title || file.name, { timeout: 4500 });
+      } else {
+        await loadPacks();
+        await loadNotebooks();
+        toast('success', 'İçe aktarıldı', file.name, { timeout: 3200 });
+      }
+    } finally {
+      state.importBusy = false;
+      setRunBusy(D.importBundleBtn, false);
+      D.importBundleInput.value = '';
+    }
   }
 
   /* ------------------------------------------------------------------ *
@@ -785,12 +1014,15 @@
     state.view = v;
     D.studioView.hidden = v !== 'studio';
     D.notebooksView.hidden = v !== 'notebooks';
+    D.analyticsView.hidden = v !== 'analytics';
     D.playerView.hidden = v !== 'player';
     D.resultsView.hidden = v !== 'results';
     D.navStudioBtn.setAttribute('aria-pressed', v === 'studio' ? 'true' : 'false');
     D.navNotebooksBtn.setAttribute('aria-pressed', v === 'notebooks' ? 'true' : 'false');
+    D.navAnalyticsBtn.setAttribute('aria-pressed', v === 'analytics' ? 'true' : 'false');
+    setPomodoroPopover(false);
     document.body.dataset.view = v;
-    const scroller = v === 'studio' ? D.studioView : v === 'results' ? D.resultsView : null;
+    const scroller = v === 'studio' ? D.studioView : v === 'results' ? D.resultsView : v === 'analytics' ? D.analyticsView : null;
     if (scroller) scroller.scrollTop = 0;
   }
 
@@ -819,7 +1051,7 @@
 
   async function goNotebooks() {
     if (state.view === 'notebooks') return;
-    if (!(await leaveActiveExamIfAny('Çalışma Defterleri'))) return;
+    if (!(await leaveActiveExamIfAny('Defterler'))) return;
     await flushSave();
     showView('notebooks');
     renderNbPresets();
@@ -830,6 +1062,17 @@
         : state.notebooks[0].id;
       await selectNotebook(target);
     } else renderNotebooksList();
+  }
+
+  async function goAnalytics() {
+    if (state.view === 'analytics') {
+      loadAnalytics();
+      return;
+    }
+    if (!(await leaveActiveExamIfAny('Analiz'))) return;
+    await flushSave();
+    showView('analytics');
+    loadAnalytics();
   }
 
   /* ------------------------------------------------------------------ *
@@ -945,13 +1188,23 @@
     start.addEventListener('click', () => openPack(p.id, { fresh: done }));
     const exam = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', title: mins ? `${mins} dakikalık süreli deneme` : 'Süreli deneme' }, icon('clock'), 'Sınav Modu');
     exam.addEventListener('click', () => startPackExam(p.id));
+    const expBtn = h('button', {
+      class: 'btn btn-ghost btn-sm pack-export-btn',
+      type: 'button',
+      title: 'Paylaş / .lunax.zip indir',
+      'aria-label': `${p.title || 'Paket'} paylaş (.zip)`,
+    }, icon('share'), '.zip');
+    expBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      downloadUrl(`/api/export/pack/${encodeURIComponent(p.id)}`, `${p.id}.lunax.zip`);
+    });
 
     return h('article', { class: `pack-card${done ? ' is-done' : ''}`, dataset: { packId: p.id } },
       head,
       p.description ? h('p', { class: 'pack-desc' }, p.description) : h('p', { class: 'pack-desc muted' }, ' '),
       meta,
       progress,
-      h('div', { class: 'pack-actions' }, start, exam));
+      h('div', { class: 'pack-actions' }, start, exam, expBtn));
   }
 
   function updateGlobalProgress() {
@@ -1136,17 +1389,41 @@
     return m ? `${m[1]}.py` : 'main.py';
   }
 
+  function isQuestionFlagged(packId, qid) {
+    if (!packId || !qid) return false;
+    return !!state.flags[resultKey(packId, qid)];
+  }
+
+  function updateFlagBtn() {
+    const flagged = isQuestionFlagged(state.packId, state.qid);
+    D.flagBtn.classList.toggle('is-flagged', flagged);
+    D.flagBtn.setAttribute('aria-pressed', flagged ? 'true' : 'false');
+    const lbl = D.flagBtn.querySelector('.lbl');
+    if (lbl) lbl.textContent = flagged ? 'İşaretlendi' : 'Sonra Bak';
+  }
+
+  function toggleCurrentFlag() {
+    if (!state.packId || !state.qid) return;
+    const key = resultKey(state.packId, state.qid);
+    if (state.flags[key]) delete state.flags[key];
+    else state.flags[key] = true;
+    LS.setJSON(K.flags, state.flags);
+    updateFlagBtn();
+    renderStepper();
+  }
+
   function renderStepper() {
     const qs = questions();
     D.stepper.replaceChildren(...qs.map((q, i) => {
       const st = stepStatus(q);
       const active = q.id === state.qid;
+      const flagged = isQuestionFlagged(state.packId, q.id);
       const label = { pass: 'doğru', fail: 'yanlış', answered: 'cevaplandı', none: 'boş' }[st];
       const b = h('button', {
         type: 'button',
-        class: `step${st !== 'none' ? ' ' + st : ''}${qType(q) === 'mcq' ? ' is-mcq' : ''}${active ? ' active' : ''}`,
-        title: `${i + 1}. ${cleanTitle(q.title)} · ${qType(q) === 'mcq' ? 'çoktan seçmeli' : 'kod'} · ${label}`,
-        'aria-label': `Soru ${i + 1} (${label})`,
+        class: `step${st !== 'none' ? ' ' + st : ''}${qType(q) === 'mcq' ? ' is-mcq' : ''}${flagged ? ' is-flagged' : ''}${active ? ' active' : ''}`,
+        title: `${i + 1}. ${cleanTitle(q.title)} · ${qType(q) === 'mcq' ? 'çoktan seçmeli' : 'kod'} · ${label}${flagged ? ' · işaretli' : ''}`,
+        'aria-label': `Soru ${i + 1} (${label}${flagged ? ', işaretli' : ''})`,
         'aria-current': active ? 'step' : null,
         dataset: { qid: q.id },
       }, String(i + 1));
@@ -1204,6 +1481,7 @@
       applyLayout();
     }
     renderStepper();
+    updateFlagBtn();
     updatePlayerNav();
     if (scroll && isMcq) D.mcqStage.scrollTop = 0;
   }
@@ -1541,12 +1819,24 @@
   }
 
   function onMcqKeydown(e) {
-    if (state.view !== 'player' || state.modalStack.length || drawerOpen()) return false;
+    if (state.view !== 'player' || D.playerView.hidden || state.modalStack.length || drawerOpen() || state.pomoOpen) return false;
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
     const q = currentQuestion();
     if (!q || qType(q) !== 'mcq') return false;
     const t = e.target;
-    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false;
+    const act = document.activeElement;
+    if ((t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))
+      || (act && (act.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(act.tagName)))) return false;
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      gotoRelative(-1);
+      return true;
+    }
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      gotoRelative(1);
+      return true;
+    }
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     let idx = -1;
     if (key >= '1' && key <= String(LETTERS.length)) idx = Number(key) - 1;
@@ -2614,6 +2904,16 @@
     $$('.mode-card[data-mode]', D.modeCards).forEach((c) => c.setAttribute('aria-checked', c.dataset.mode === m ? 'true' : 'false'));
   }
 
+  function setGenSubject(s, { autoSwitchMode = true } = {}) {
+    if (!GEN_SUBJECTS.includes(s)) return;
+    state.genSubject = s;
+    LS.set(K.genSubject, s);
+    $$('.chip[data-subject]', D.subjectChips).forEach((c) => c.setAttribute('aria-checked', c.dataset.subject === s ? 'true' : 'false'));
+    if (autoSwitchMode && (s === 'math' || s === 'science' || s === 'verbal') && state.genMode !== 'mcq') {
+      setGenMode('mcq');
+    }
+  }
+
   function setGenCount(n) {
     const v = Number(n);
     if (!GEN_COUNTS.includes(v)) return;
@@ -2631,7 +2931,10 @@
 
   function updateSourceMeta() {
     const n = D.sourceText.value.length;
-    D.sourceMeta.textContent = `${fmtNum(n)} karakter${state.genSourceFilename ? ` · ${state.genSourceFilename}` : ''}`;
+    const parts = [`${fmtNum(n)} karakter`];
+    if (state.genSourceMeta) parts.push(state.genSourceMeta);
+    if (state.genSourceFilename) parts.push(state.genSourceFilename);
+    D.sourceMeta.textContent = parts.join(' · ');
     D.sourceClearBtn.hidden = n === 0 && !state.genSourceFilename;
   }
 
@@ -2639,6 +2942,7 @@
     if (state.genBusy) return;
     D.sourceText.value = '';
     state.genSourceFilename = '';
+    state.genSourceMeta = '';
     updateSourceMeta();
     showGenError('');
     D.sourceText.focus();
@@ -2685,42 +2989,33 @@
     }
     D.sourceText.value = r.text || '';
     state.genSourceFilename = r.filename || p.filename || '';
+    state.genSourceMeta = '';
     if (!D.genTitle.value.trim() && p.name) D.genTitle.placeholder = `ör. ${p.name} Provası`;
     updateSourceMeta();
     showGenError('');
     toast('success', 'Not yüklendi', `${p.name || r.filename} · ${fmtNum((r.text || '').length)} karakter`, { timeout: 2600 });
   }
 
-  function readAsDataURL(file) {
-    return new Promise((resolve, reject) => {
-      const fr = new FileReader();
-      fr.onload = () => resolve(String(fr.result || ''));
-      fr.onerror = () => reject(fr.error || new Error('Dosya okunamadı.'));
-      fr.readAsDataURL(file);
-    });
-  }
-
   async function handleFile(file) {
     if (!file || state.genBusy) return;
-    if (file.size > 20 * 1024 * 1024) {
-      showGenError(`Dosya çok büyük (${fmtBytes(file.size)}). En fazla 20 MB.`);
+    if (file.size > MAX_UPLOAD_BYTES) {
+      showGenError(`Dosya 150 MB sınırını aşıyor (${fmtBytes(file.size)}).`);
       return;
     }
     D.dropZone.classList.add('busy');
     showGenError('');
     try {
-      const dataUrl = await readAsDataURL(file);
-      const comma = dataUrl.indexOf(',');
-      const b64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
-      const r = await api('/api/extract-file', { method: 'POST', body: { filename: file.name, content_base64: b64 } });
+      const r = await uploadFileAutoGzip('/api/extract-file', file);
       if (!r.ok) {
         showGenError(r.error || 'Dosya okunamadı.');
         return;
       }
       D.sourceText.value = r.text || '';
       state.genSourceFilename = r.filename || file.name;
+      state.genSourceMeta = formatExtractMeta(r.meta);
       updateSourceMeta();
-      toast('success', 'Dosya okundu', `${r.filename || file.name} · ${fmtNum(r.chars ?? (r.text || '').length)} karakter`, { timeout: 2600 });
+      const metaLabel = state.genSourceMeta ? ` · ${state.genSourceMeta}` : '';
+      toast('success', 'Dosya okundu', `${r.filename || file.name} · ${fmtNum(r.chars ?? (r.text || '').length)} karakter${metaLabel}`, { timeout: 3000 });
     } catch (err) {
       showGenError((err && err.message) || 'Dosya okunamadı.');
     } finally {
@@ -2764,6 +3059,7 @@
     const body = {
       ...base,
       source_text: text,
+      subject: state.genSubject,
       question_mode: state.genMode,
       num_questions: state.genCount,
       difficulty: state.genDiff,
@@ -2803,6 +3099,7 @@
     D.genTitle.value = '';
     D.genFocus.value = '';
     state.genSourceFilename = '';
+    state.genSourceMeta = '';
     updateSourceMeta();
     state.packCache[r.pack.id] = { pack: r.pack, progress: {} };
     await loadPacks();
@@ -3132,6 +3429,7 @@
     });
     D.sourceText.value = md.join('\n');
     state.genSourceFilename = '';
+    state.genSourceMeta = '';
     D.genFocus.value = topics.join(', ');
     D.genTitle.value = `${rep.title} · Tekrar`;
     if (GEN_MODES.includes(rep.questionMode)) setGenMode(rep.questionMode);
@@ -3554,15 +3852,27 @@
     let added = 0;
     try {
       for (const file of files) {
-        if (file.size > 20 * 1024 * 1024) {
-          toast('warn', 'Dosya atlandı', `${file.name} çok büyük (${fmtBytes(file.size)}, maks. 20 MB).`);
+        if (file.size > MAX_UPLOAD_BYTES) {
+          toast('warn', 'Dosya atlandı', `${file.name} 150 MB sınırını aşıyor (${fmtBytes(file.size)}).`);
           continue;
         }
-        const dataUrl = await readAsDataURL(file);
-        const comma = dataUrl.indexOf(',');
-        const b64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
-        const r = await postNotebookSource({ kind: 'file', filename: file.name, name: file.name, content_base64: b64 }, file.name);
-        if (r) added++;
+        const r = await uploadFileAutoGzip(
+          `/api/notebooks/${encodeURIComponent(nb.id)}/sources`,
+          file,
+          { 'X-Source-Name': encodeURIComponent(file.name) },
+        );
+        if (!r.ok) {
+          toast('error', `${file.name} eklenemedi`, r.error || '');
+          continue;
+        }
+        if (r.notebook) {
+          state.activeNotebook = r.notebook;
+          syncActiveNotebookIntoList();
+          renderActiveNotebook();
+        } else {
+          await selectNotebook(nb.id);
+        }
+        added++;
       }
       if (added) toast('success', `${added} dosya eklendi`, nb.title, { timeout: 2600 });
     } catch (err) {
@@ -3690,6 +4000,7 @@
 
     const body = {
       ...base,
+      subject: (D.nbPackSubject && D.nbPackSubject.value) || 'auto',
       question_mode: D.nbPackMode.value || 'mixed',
       num_questions: Number(D.nbPackCount.value) || 5,
       difficulty: D.nbPackDiff.value || 'karışık',
@@ -3804,19 +4115,40 @@
     return state.activeNotebook && Array.isArray(state.activeNotebook.flashcards) ? state.activeNotebook.flashcards : [];
   }
 
+  function cardConfidence(c) {
+    if (!c) return '';
+    const v = String(c.confidence || '').toLowerCase();
+    if (v === 'hard' || v === 'medium' || v === 'easy') return v;
+    return c.mastered ? 'easy' : '';
+  }
+
   function visibleNbFlashcards() {
     const all = allNbFlashcards();
-    return state.nbFcFilterUnmastered ? all.filter((c) => !c.mastered) : all;
+    const f = state.nbFcFilter;
+    if (f === 'pending') return all.filter((c) => !c.mastered && cardConfidence(c) !== 'easy');
+    if (f === 'hard') return all.filter((c) => cardConfidence(c) === 'hard');
+    if (f === 'mastered') return all.filter((c) => !!c.mastered || cardConfidence(c) === 'easy');
+    return all;
+  }
+
+  function setNbFcFilter(f) {
+    if (!FC_FILTERS.includes(f)) return;
+    state.nbFcFilter = f;
+    state.nbFcIndex = 0;
+    state.nbFcFlipped = false;
+    renderNbFlashcards();
   }
 
   function renderNbFlashcards() {
     const all = allNbFlashcards();
-    const mastered = all.filter((c) => c.mastered).length;
+    const mastered = all.filter((c) => !!c.mastered || cardConfidence(c) === 'easy').length;
     const pct = all.length ? Math.round((mastered / all.length) * 100) : 0;
 
-    D.nbFcFilterBtn.setAttribute('aria-pressed', state.nbFcFilterUnmastered ? 'true' : 'false');
-    D.nbFcFilterBtn.classList.toggle('btn-secondary', state.nbFcFilterUnmastered);
-    D.nbFcFilterBtn.classList.toggle('btn-ghost', !state.nbFcFilterUnmastered);
+    $$('[data-fc-filter]', D.nbFcFilters).forEach((btn) => {
+      const on = btn.dataset.fcFilter === state.nbFcFilter;
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
 
     D.nbFcProgressWrap.hidden = !all.length;
     D.nbFcMasteryText.textContent = `${mastered} / ${all.length} öğrenildi (%${pct})`;
@@ -3826,9 +4158,14 @@
     if (!cards.length) {
       D.nbFcDeck.hidden = true;
       D.nbFcEmpty.hidden = state.nbBusy.flashcards;
-      D.nbFcEmpty.querySelector('p').textContent = all.length
-        ? 'Harika! Bu destedeki tüm kartları "Biliyorum" olarak işaretledin. Tümünü görmek için filtreyi kapat.'
-        : 'Henüz flashcard yok. Kaynaklarını ekleyip "Flashcard Üret"e tıkla.';
+      const emptyMsg = !all.length
+        ? 'Henüz flashcard yok. Kaynaklarını ekleyip "Flashcard Üret"e tıkla.'
+        : state.nbFcFilter === 'hard'
+          ? 'Zor olarak işaretlenmiş kart yok.'
+          : state.nbFcFilter === 'mastered'
+            ? 'Henüz "Biliyorum ✓" olarak işaretlenmiş kart yok.'
+            : 'Harika! Bekleyen kart kalmadı. Tümünü görmek için "Tümü" sekmesine geç.';
+      D.nbFcEmpty.querySelector('p').textContent = emptyMsg;
       return;
     }
 
@@ -3836,12 +4173,34 @@
     D.nbFcDeck.hidden = false;
     state.nbFcIndex = clamp(state.nbFcIndex, 0, cards.length - 1);
     const card = cards[state.nbFcIndex];
+    const conf = cardConfidence(card);
 
     D.nbFcTopic.textContent = card.topic || 'Genel';
     D.nbFcTopic.hidden = !card.topic;
-    D.nbFcStatusTag.textContent = card.mastered ? 'Öğrenildi ✓' : 'Tekrar Edilecek';
-    D.nbFcStatusTag.className = `tag ${card.mastered ? 'tag-green' : 'tag-amber'}`;
+    if (conf === 'easy') {
+      D.nbFcStatusTag.textContent = 'Biliyorum ✓';
+      D.nbFcStatusTag.className = 'tag tag-green';
+    } else if (conf === 'hard') {
+      D.nbFcStatusTag.textContent = 'Zor · Tekrar';
+      D.nbFcStatusTag.className = 'tag tag-red';
+    } else if (conf === 'medium') {
+      D.nbFcStatusTag.textContent = 'Orta';
+      D.nbFcStatusTag.className = 'tag tag-amber';
+    } else {
+      D.nbFcStatusTag.textContent = 'Bekliyor';
+      D.nbFcStatusTag.className = 'tag tag-muted';
+    }
     D.nbFcCounter.textContent = `${state.nbFcIndex + 1} / ${cards.length}`;
+
+    [
+      [D.fcHardBtn, 'hard'],
+      [D.fcMedBtn, 'medium'],
+      [D.fcEasyBtn, 'easy'],
+    ].forEach(([btn, key]) => {
+      const on = conf === key;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
 
     D.nbFcCard.classList.toggle('is-flipped', state.nbFcFlipped);
     renderMarkdown(D.nbFcFront, String(card.front || ''));
@@ -3851,9 +4210,11 @@
     D.nbFcNextBtn.disabled = state.nbFcIndex >= cards.length - 1;
 
     D.nbFcDots.replaceChildren(...cards.map((c, idx) => {
+      const cc = cardConfidence(c);
+      const cls = `fc-dot${cc === 'easy' ? ' mastered' : cc === 'hard' ? ' is-hard' : cc === 'medium' ? ' is-medium' : ''}${idx === state.nbFcIndex ? ' active' : ''}`;
       const b = h('button', {
         type: 'button',
-        class: `fc-dot${c.mastered ? ' mastered' : ''}${idx === state.nbFcIndex ? ' active' : ''}`,
+        class: cls,
         title: `Kart ${idx + 1}${c.topic ? ` · ${c.topic}` : ''}`,
       }, String(idx + 1));
       b.addEventListener('click', () => {
@@ -3881,15 +4242,19 @@
     renderNbFlashcards();
   }
 
-  async function setFlashcardMastery(mastered) {
+  async function setFlashcardConfidence(confidence) {
     const nb = state.activeNotebook;
     const cards = visibleNbFlashcards();
     const card = cards[state.nbFcIndex];
     if (!nb || !card) return;
-    const prev = !!card.mastered;
-    card.mastered = !!mastered;
+    const mastered = confidence === 'easy';
+    const prevMastered = !!card.mastered;
+    const prevConf = card.confidence;
+
+    card.mastered = mastered;
+    card.confidence = confidence;
     const wasLast = state.nbFcIndex >= cards.length - 1;
-    if (mastered && !state.nbFcFilterUnmastered && !wasLast) {
+    if (state.nbFcFilter === 'all' && !wasLast) {
       state.nbFcIndex++;
     }
     state.nbFcFlipped = false;
@@ -3898,13 +4263,21 @@
 
     const r = await api(`/api/notebooks/${encodeURIComponent(nb.id)}/flashcards/${encodeURIComponent(card.id)}`, {
       method: 'POST',
-      body: { mastered: !!mastered },
+      body: { mastered, confidence },
     });
     if (!r.ok) {
-      card.mastered = prev;
+      card.mastered = prevMastered;
+      card.confidence = prevConf;
       syncActiveNotebookIntoList();
       renderActiveNotebook();
       toast('error', 'Kart durumu kaydedilemedi', r.error || '');
+      return;
+    }
+    if (r.flashcard && typeof r.flashcard === 'object') {
+      card.mastered = !!r.flashcard.mastered;
+      if (r.flashcard.confidence) card.confidence = r.flashcard.confidence;
+      syncActiveNotebookIntoList();
+      renderNbFlashcards();
     }
   }
 
@@ -3947,7 +4320,7 @@
       state.activeNotebook.flashcards = r.flashcards;
       state.nbFcIndex = 0;
       state.nbFcFlipped = false;
-      state.nbFcFilterUnmastered = false;
+      state.nbFcFilter = 'all';
       syncActiveNotebookIntoList();
       renderActiveNotebook();
       D.nbFcMeta.textContent = [`${r.flashcards.length} kart`, providerLabel(r.provider_used), r.elapsed_ms ? fmtMs(r.elapsed_ms) : ''].filter(Boolean).join(' · ');
@@ -4180,6 +4553,308 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * v3.1 · Pomodoro Focus Timer
+   * ------------------------------------------------------------------ */
+  function playChime() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const now = ctx.currentTime;
+      const notes = [523.25, 659.25];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now + i * 0.2);
+        gain.gain.setValueAtTime(0.0001, now + i * 0.2);
+        gain.gain.exponentialRampToValueAtTime(0.16, now + i * 0.2 + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.2 + 0.42);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.2);
+        osc.stop(now + i * 0.2 + 0.45);
+      });
+      setTimeout(() => { try { ctx.close(); } catch { /* ignore */ } }, 1200);
+    } catch { /* ignore audio restrictions */ }
+  }
+
+  function savePomodoroState() {
+    LS.setJSON(K.pomodoro, state.pomodoro);
+  }
+
+  function setPomodoroPopover(open) {
+    state.pomoOpen = !!open;
+    D.pomodoroPopover.hidden = !state.pomoOpen;
+    D.pomodoroPill.setAttribute('aria-expanded', state.pomoOpen ? 'true' : 'false');
+  }
+
+  function renderPomodoro() {
+    const p = state.pomodoro;
+    D.pomodoroTime.textContent = fmtClock(p.remainingSec);
+    D.pomodoroPill.classList.toggle('is-running', !!p.running);
+    D.pomodoroPill.classList.toggle('is-break', !!p.isBreak);
+    D.pomodoroDot.className = `status-dot ${p.running ? (p.isBreak ? 'warn' : 'ok') : 'off'}`;
+    D.pomoModeLabel.textContent = p.isBreak
+      ? 'Mola Zamanı'
+      : (p.modeMins >= 50 ? 'Derin Odak Seansı' : 'Odak Seansı');
+    D.pomoToggleBtn.textContent = p.running ? 'Duraklat' : 'Başlat';
+    $$('.pomo-preset', D.pomodoroPopover).forEach((btn) => {
+      const m = Number(btn.dataset.mins);
+      btn.setAttribute('aria-checked', m === p.modeMins ? 'true' : 'false');
+    });
+  }
+
+  async function completePomodoro() {
+    clearInterval(state.pomoTimer);
+    state.pomoTimer = null;
+    const mins = Number(state.pomodoro.modeMins) || 25;
+    const wasBreak = !!state.pomodoro.isBreak;
+    state.pomodoro.running = false;
+    state.pomodoro.endTs = null;
+    state.pomodoro.remainingSec = mins * 60;
+    savePomodoroState();
+    renderPomodoro();
+    playChime();
+
+    if (wasBreak) {
+      toast('info', 'Mola tamamlandı!', 'Yeni bir odak seansına hazırsın.', { timeout: 4500 });
+      return;
+    }
+    toast('celebrate', `Odak seansı tamamlandı! +${mins} dk Analiz'e eklendi`, '', { timeout: 5500 });
+    const r = await api('/api/analytics/focus', { method: 'POST', body: { minutes: mins } });
+    if (r.ok && r.analytics) {
+      state.analytics = r.analytics;
+      if (state.view === 'analytics') renderAnalytics(r.analytics);
+    } else if (state.view === 'analytics') {
+      loadAnalytics();
+    }
+  }
+
+  function tickPomodoro() {
+    const p = state.pomodoro;
+    if (!p.running || !p.endTs) {
+      clearInterval(state.pomoTimer);
+      state.pomoTimer = null;
+      return;
+    }
+    const rem = Math.max(0, Math.ceil((p.endTs - Date.now()) / 1000));
+    p.remainingSec = rem;
+    renderPomodoro();
+    if (rem <= 0) completePomodoro();
+  }
+
+  function startPomodoroLoop() {
+    clearInterval(state.pomoTimer);
+    state.pomoTimer = setInterval(tickPomodoro, 1000);
+  }
+
+  function selectPomodoroPreset(mins) {
+    const m = Number(mins) || 25;
+    clearInterval(state.pomoTimer);
+    state.pomoTimer = null;
+    state.pomodoro = {
+      modeMins: m,
+      isBreak: m <= 5,
+      remainingSec: m * 60,
+      running: false,
+      endTs: null,
+    };
+    savePomodoroState();
+    renderPomodoro();
+  }
+
+  function togglePomodoro() {
+    const p = state.pomodoro;
+    if (p.running) {
+      const rem = p.endTs ? Math.max(1, Math.ceil((p.endTs - Date.now()) / 1000)) : p.remainingSec;
+      clearInterval(state.pomoTimer);
+      state.pomoTimer = null;
+      p.running = false;
+      p.endTs = null;
+      p.remainingSec = rem;
+    } else {
+      const sec = p.remainingSec > 0 ? p.remainingSec : (p.modeMins || 25) * 60;
+      p.remainingSec = sec;
+      p.running = true;
+      p.endTs = Date.now() + sec * 1000;
+      startPomodoroLoop();
+    }
+    savePomodoroState();
+    renderPomodoro();
+  }
+
+  function resetPomodoro() {
+    clearInterval(state.pomoTimer);
+    state.pomoTimer = null;
+    state.pomodoro.running = false;
+    state.pomodoro.endTs = null;
+    state.pomodoro.remainingSec = (state.pomodoro.modeMins || 25) * 60;
+    savePomodoroState();
+    renderPomodoro();
+  }
+
+  function initPomodoro() {
+    const saved = LS.getJSON(K.pomodoro);
+    if (saved && typeof saved === 'object') {
+      const modeMins = [5, 25, 50].includes(Number(saved.modeMins)) ? Number(saved.modeMins) : 25;
+      const isBreak = typeof saved.isBreak === 'boolean' ? saved.isBreak : modeMins <= 5;
+      let remainingSec = Number.isFinite(Number(saved.remainingSec)) ? Math.max(0, Math.floor(Number(saved.remainingSec))) : modeMins * 60;
+      let running = !!saved.running;
+      let endTs = Number(saved.endTs) || null;
+      if (running && endTs) {
+        const left = Math.ceil((endTs - Date.now()) / 1000);
+        if (left > 0) {
+          remainingSec = left;
+        } else {
+          // Session elapsed while tab was closed: reset cleanly without re-firing stale completion.
+          running = false;
+          endTs = null;
+          remainingSec = modeMins * 60;
+        }
+      } else {
+        running = false;
+        endTs = null;
+      }
+      state.pomodoro = { modeMins, isBreak, remainingSec, running, endTs };
+      savePomodoroState();
+    }
+    renderPomodoro();
+    if (state.pomodoro.running) startPomodoroLoop();
+  }
+
+  /* ------------------------------------------------------------------ *
+   * v3.1 · Analytics View (#analyticsView)
+   * ------------------------------------------------------------------ */
+  function extractWeakTopicNames(data) {
+    const raw = Array.isArray(data && data.weak_topics) ? data.weak_topics : [];
+    const out = [];
+    for (const item of raw) {
+      const name = typeof item === 'string' ? item.trim() : String((item && item.topic) || '').trim();
+      if (name && !out.includes(name)) out.push(name);
+    }
+    return out;
+  }
+
+  async function loadAnalytics() {
+    if (state.analyticsLoading) return;
+    state.analyticsLoading = true;
+    D.analyticsRefreshBtn.disabled = true;
+    const r = await api('/api/analytics');
+    state.analyticsLoading = false;
+    D.analyticsRefreshBtn.disabled = false;
+    if (!r.ok) {
+      D.analyticsChart.replaceChildren(h('div', { class: 'callout callout-error' }, r.error || 'Analiz verileri alınamadı.'));
+      return;
+    }
+    state.analytics = r;
+    renderAnalytics(r);
+  }
+
+  function renderAnalytics(data) {
+    if (!data || typeof data !== 'object') return;
+    const streak = Number(data.streak_days) || 0;
+    const today = data.today || {};
+    const totals = data.totals || {};
+
+    D.statStreak.textContent = `${fmtNum(streak)} gün`;
+    D.statStreakSub.textContent = Number(today.solved) > 0
+      ? `Bugün ${fmtNum(today.solved)} soru çözüldü`
+      : 'Bugün henüz çözüm yok';
+
+    const acc = Math.round(Number(totals.accuracy_pct) || 0);
+    D.statAccuracy.textContent = `%${acc}`;
+    D.statAccuracySub.textContent = `${fmtNum(totals.solved || 0)} / ${fmtNum(totals.attempted || 0)} denenen (${fmtNum(totals.questions || 0)} toplam)`;
+
+    D.statFocusMins.textContent = `${fmtNum(totals.focus_minutes_total || 0)} dk`;
+    D.statFocusSub.textContent = `Bugün ${fmtNum(today.focus_minutes || 0)} dk`;
+
+    const fcMastered = Number(totals.flashcards_mastered) || 0;
+    const fcTotal = Number(totals.flashcards_total) || 0;
+    D.statFlashcards.textContent = `${fmtNum(fcMastered)}/${fmtNum(fcTotal)}`;
+    D.statFlashcardsSub.textContent = `${fmtNum(totals.notebooks || 0)} defter · ${fmtNum(totals.packs || 0)} paket`;
+
+    // 7-day bar chart
+    const days = Array.isArray(data.last_7_days) ? data.last_7_days : [];
+    if (!days.length) {
+      D.analyticsChart.replaceChildren(h('div', { class: 'muted small' }, 'Henüz 7 günlük aktivite verisi yok.'));
+    } else {
+      const maxSolved = Math.max(1, ...days.map((d) => Number(d.solved) || 0));
+      D.analyticsChart.replaceChildren(...days.map((d) => {
+        const solved = Number(d.solved) || 0;
+        const attempts = Number(d.attempts) || 0;
+        const focus = Number(d.focus_minutes) || 0;
+        const pct = solved > 0 ? Math.max(10, Math.round((solved / maxSolved) * 100)) : 4;
+        const tip = `${d.date || d.label || ''}: ${solved} çözüldü, ${attempts} deneme, ${focus} dk odak`;
+        return h('div', { class: 'chart-col', title: tip },
+          h('span', { class: 'chart-val mono' }, solved > 0 ? String(solved) : '0'),
+          h('div', { class: 'chart-bar-wrap' },
+            h('div', { class: `chart-bar${solved === 0 ? ' is-empty' : ''}`, style: `height:${pct}%` })),
+          h('span', { class: 'chart-day' }, d.label || (d.date ? d.date.slice(5) : '—')),
+          h('span', { class: 'chart-focus mono' }, `${focus}dk`));
+      }));
+    }
+
+    // Weak topics box
+    const weakList = Array.isArray(data.weak_topics) ? data.weak_topics : [];
+    const weakNames = extractWeakTopicNames(data);
+    if (!weakNames.length) {
+      D.analyticsWeakDesc.textContent = 'Harika gidiyorsun! Şu an zayıf olarak işaretlenen bir konu yok.';
+      D.analyticsWeakTags.replaceChildren(h('span', { class: 'tag tag-green' }, icon('check'), 'Zayıf konu tespit edilmedi'));
+      D.analyticsRemedialBtn.replaceChildren(icon('spark'), 'Tüm Konulardan Hızlı Sınav');
+    } else {
+      D.analyticsWeakDesc.textContent = 'İsabet oranı düşük konular belirlendi. Tek tıkla bu konulara odaklanan telafi sınavı hazırlayabilirsin.';
+      D.analyticsWeakTags.replaceChildren(...weakList.slice(0, 8).map((item) => {
+        const name = typeof item === 'string' ? item : String(item.topic || '').trim();
+        const wpct = typeof item === 'object' && item.accuracy_pct != null ? ` %${Math.round(Number(item.accuracy_pct))}` : '';
+        return h('span', { class: 'tag tag-red' }, `${name}${wpct}`);
+      }));
+      D.analyticsRemedialBtn.replaceChildren(icon('spark'), 'Zayıf Konulardan Telafi Testi Hazırla');
+    }
+
+    // Topic mastery map
+    const topics = Array.isArray(data.topics) ? data.topics : [];
+    if (!topics.length) {
+      D.analyticsTopics.replaceChildren(h('div', { class: 'muted small' }, 'Henüz konu verisi yok. Paketlerdeki soruları çözdükçe konu hakimiyeti haritan dolacak.'));
+      return;
+    }
+    D.analyticsTopics.replaceChildren(...topics.map((t) => {
+      const solved = Number(t.solved) || 0;
+      const attempted = Number(t.attempted) || 0;
+      const total = Number(t.total) || 0;
+      const pct = attempted > 0 ? clamp(Math.round(Number(t.accuracy_pct) || 0), 0, 100) : 0;
+      const barCls = attempted === 0 ? 'bar-idle' : pct >= 80 ? 'bar-high' : pct >= 50 ? 'bar-mid' : 'bar-low';
+      const tagCls = attempted === 0 ? 'tag-muted' : pct >= 80 ? 'tag-green' : pct >= 50 ? 'tag-amber' : 'tag-red';
+      return h('div', { class: 'topic-row' },
+        h('div', { class: 'topic-info' },
+          h('span', { class: 'topic-name', title: t.topic || '' }, t.topic || 'Genel'),
+          h('span', { class: 'topic-sub mono' }, `${solved}/${attempted} çözülen · ${total} soru`)),
+        h('div', { class: 'topic-bar' },
+          h('span', { class: barCls, style: `width:${attempted > 0 ? Math.max(pct, 4) : 0}%` })),
+        h('span', { class: `tag ${tagCls} mono` }, attempted > 0 ? `%${pct}` : 'Denenmedi'));
+    }));
+  }
+
+  function startRemedialFromAnalytics() {
+    const weakNames = extractWeakTopicNames(state.analytics);
+    showView('studio');
+    renderPackGrid();
+    D.genAdvanced.open = true;
+    if (weakNames.length) {
+      D.genFocus.value = weakNames.join(', ');
+      D.genTitle.value = 'Telafi Sınavı';
+      toast('info', 'Telafi ayarları hazırlandı', `Odak konular: ${weakNames.slice(0, 4).join(', ')}. Ders notunu seçip "Testi Hazırla"ya bas.`, { timeout: 5000 });
+    } else {
+      D.genFocus.value = '';
+      D.genTitle.value = 'Hızlı Karma Sınav';
+      toast('info', 'Hızlı sınav hazır', 'Notunu seçip "Testi Hazırla"ya bas.', { timeout: 3600 });
+    }
+    D.generateForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!D.sourceText.value.trim()) D.sourceText.focus({ preventScroll: true });
+    else D.genSubmitBtn.focus({ preventScroll: true });
+  }
+
+  /* ------------------------------------------------------------------ *
    * Event wiring
    * ------------------------------------------------------------------ */
   function bindEvents() {
@@ -4187,11 +4862,30 @@
     D.brandHome.addEventListener('click', goStudio);
     D.navStudioBtn.addEventListener('click', goStudio);
     D.navNotebooksBtn.addEventListener('click', goNotebooks);
+    D.navAnalyticsBtn.addEventListener('click', goAnalytics);
     D.providersPill.addEventListener('click', () => openProviders());
     D.cheatsheetBtn.addEventListener('click', () => (drawerOpen() ? closeCheatsheet() : openCheatsheet()));
 
+    // pomodoro
+    D.pomodoroPill.addEventListener('click', (e) => {
+      e.stopPropagation();
+      setPomodoroPopover(!state.pomoOpen);
+    });
+    D.pomodoroPopover.addEventListener('click', (e) => e.stopPropagation());
+    $$('.pomo-preset', D.pomodoroPopover).forEach((btn) => {
+      btn.addEventListener('click', () => selectPomodoroPreset(btn.dataset.mins));
+    });
+    D.pomoToggleBtn.addEventListener('click', togglePomodoro);
+    D.pomoResetBtn.addEventListener('click', resetPomodoro);
+    document.addEventListener('click', (e) => {
+      if (state.pomoOpen && !D.pomodoroPopover.contains(e.target) && !D.pomodoroPill.contains(e.target)) {
+        setPomodoroPopover(false);
+      }
+    });
+
     // player header + footer
     D.backToStudioBtn.addEventListener('click', goStudio);
+    D.flagBtn.addEventListener('click', toggleCurrentFlag);
     D.examToggle.addEventListener('click', toggleExam);
     D.finishTestBtn.addEventListener('click', () => finishTest());
     D.prevQBtn.addEventListener('click', () => gotoRelative(-1));
@@ -4266,6 +4960,7 @@
     D.generateForm.addEventListener('submit', submitGenerate);
     D.genCancelBtn.addEventListener('click', () => { if (state.genBusy && state.genAbort) state.genAbort.abort(); });
     D.genOpenProviders.addEventListener('click', openProviders);
+    $$('.chip[data-subject]', D.subjectChips).forEach((c) => c.addEventListener('click', () => { if (!state.genBusy) setGenSubject(c.dataset.subject); }));
     $$('.mode-card[data-mode]', D.modeCards).forEach((c) => c.addEventListener('click', () => { if (!state.genBusy) setGenMode(c.dataset.mode); }));
     $$('.chip[data-count]', D.countChips).forEach((c) => c.addEventListener('click', () => { if (!state.genBusy) setGenCount(c.dataset.count); }));
     $$('.chip[data-diff]', D.diffChips).forEach((c) => c.addEventListener('click', () => { if (!state.genBusy) setGenDiff(c.dataset.diff); }));
@@ -4302,8 +4997,19 @@
       else if (state.view === 'notebooks' && state.activeNotebook) addNotebookFiles(files);
     });
 
-    // studio · pack grid
+    // studio · pack grid + compress & import tools
     $$('.tab[data-filter]', D.packFilters).forEach((t) => t.addEventListener('click', () => setPackFilter(t.dataset.filter)));
+    D.compressShareBtn.addEventListener('click', () => { if (!state.compressBusy) D.compressFileInput.click(); });
+    D.nbCompressShareBtn.addEventListener('click', () => { if (!state.compressBusy) D.compressFileInput.click(); });
+    D.compressFileInput.addEventListener('change', () => {
+      const f = D.compressFileInput.files && D.compressFileInput.files[0];
+      if (f) compressAndShareFile(f);
+    });
+    D.importBundleBtn.addEventListener('click', () => { if (!state.importBusy) D.importBundleInput.click(); });
+    D.importBundleInput.addEventListener('change', () => {
+      const f = D.importBundleInput.files && D.importBundleInput.files[0];
+      if (f) importBundleFile(f);
+    });
 
     // notebooks view
     D.nbNewBtn.addEventListener('click', () => showNewNotebookForm(D.nbNewForm.hidden));
@@ -4312,10 +5018,20 @@
     D.nbNewForm.addEventListener('submit', submitNewNotebook);
     D.nbImportNlmBtn.addEventListener('click', openNlmModal);
     D.nbEmptyNlmBtn.addEventListener('click', openNlmModal);
+    D.nbExportBtn.addEventListener('click', () => {
+      const nb = state.activeNotebook;
+      if (nb && nb.id) downloadUrl(`/api/export/notebook/${encodeURIComponent(nb.id)}`, `${nb.id}.lunax.zip`);
+    });
     D.nbDeleteBtn.addEventListener('click', deleteActiveNotebook);
     D.nbGeneratePackBtn.addEventListener('click', generateNotebookPack);
     D.nbPackGenBtn.addEventListener('click', generateNotebookPack);
     D.nbPackCancelBtn.addEventListener('click', () => { if (state.nbBusy.pack && state.nbPackAbort) state.nbPackAbort.abort(); });
+    D.nbPackSubject.addEventListener('change', () => {
+      const s = D.nbPackSubject.value;
+      if ((s === 'math' || s === 'science' || s === 'verbal') && D.nbPackMode.value !== 'mcq') {
+        D.nbPackMode.value = 'mcq';
+      }
+    });
 
     [D.nbTabSources, D.nbTabGuide, D.nbTabFlashcards, D.nbTabChat].forEach((tabBtn) => {
       tabBtn.addEventListener('click', () => switchNbTab(tabBtn.dataset.nbTab));
@@ -4356,11 +5072,8 @@
 
     // notebooks · flashcards
     D.nbFcGenBtn.addEventListener('click', generateFlashcards);
-    D.nbFcFilterBtn.addEventListener('click', () => {
-      state.nbFcFilterUnmastered = !state.nbFcFilterUnmastered;
-      state.nbFcIndex = 0;
-      state.nbFcFlipped = false;
-      renderNbFlashcards();
+    $$('[data-fc-filter]', D.nbFcFilters).forEach((btn) => {
+      btn.addEventListener('click', () => setNbFcFilter(btn.dataset.fcFilter));
     });
     D.nbFcCard.addEventListener('click', flipFlashcard);
     D.nbFcCard.addEventListener('keydown', (e) => {
@@ -4368,8 +5081,13 @@
     });
     D.nbFcPrevBtn.addEventListener('click', () => stepFlashcard(-1));
     D.nbFcNextBtn.addEventListener('click', () => stepFlashcard(1));
-    D.nbFcRetryBtn.addEventListener('click', () => setFlashcardMastery(false));
-    D.nbFcMasterBtn.addEventListener('click', () => setFlashcardMastery(true));
+    D.fcHardBtn.addEventListener('click', () => setFlashcardConfidence('hard'));
+    D.fcMedBtn.addEventListener('click', () => setFlashcardConfidence('medium'));
+    D.fcEasyBtn.addEventListener('click', () => setFlashcardConfidence('easy'));
+
+    // analytics view
+    D.analyticsRefreshBtn.addEventListener('click', loadAnalytics);
+    D.analyticsRemedialBtn.addEventListener('click', startRemedialFromAnalytics);
 
     // notebooks · chat
     $$('[data-nb-prompt]', D.nbChatStarters).forEach((b) => {
@@ -4428,6 +5146,7 @@
       if (e.key === 'Escape') {
         const top = state.modalStack[state.modalStack.length - 1];
         if (top) { e.preventDefault(); closeModal(top); return; }
+        if (state.pomoOpen) { e.preventDefault(); setPomodoroPopover(false); return; }
         if (drawerOpen()) { e.preventDefault(); closeCheatsheet(); }
         return;
       }
@@ -4477,10 +5196,12 @@
     setSaveStatus('idle');
     updateProvidersPill();
     renderEditor();
+    setGenSubject(state.genSubject, { autoSwitchMode: false });
     setGenMode(state.genMode);
     setGenCount(state.genCount);
     setGenDiff(state.genDiff);
     updateSourceMeta();
+    initPomodoro();
     showView('studio');
 
     let savedExam = LS.getJSON(K.exam);

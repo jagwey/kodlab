@@ -7,6 +7,8 @@ import argparse
 import base64
 import binascii
 import errno
+import gzip
+import io
 import ipaddress
 import json
 import mimetypes
@@ -15,14 +17,18 @@ import re
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
-from datetime import datetime, timezone
+import xml.etree.ElementTree as ET
+import zipfile
+import zlib
+from datetime import date, datetime, timedelta, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 BASE_DIR = Path(__file__).resolve().parent
 if str(BASE_DIR) not in sys.path:
@@ -34,10 +40,21 @@ import providers  # noqa: E402
 import runner  # noqa: E402
 
 APP_NAME = "Lunax Note"
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.1.0"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
-MAX_BODY = 15 * 1024 * 1024
+MAX_BODY = 32 * 1024 * 1024
+MAX_RAW_UPLOAD = 150 * 1024 * 1024
+MAX_DECOMPRESSED_BYTES = 200 * 1024 * 1024
+MAX_ZIP_FILES = 50
+MAX_ZIP_TOTAL_BYTES = 120 * 1024 * 1024
+MAX_BUNDLE_JSON_BYTES = 50 * 1024 * 1024
+_ZIP_ALLOWED_EXTS = frozenset({
+    ".pdf", ".pptx", ".docx", ".odt", ".odp", ".ipynb", ".py", ".md", ".txt",
+    ".json", ".csv", ".html", ".htm", ".js", ".ts", ".java", ".c", ".cpp",
+    ".rs", ".go", ".sql", ".xml",
+})
+_WEEKDAY_TR = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
 
 
 def _is_writable_dir(path: Path) -> bool:
@@ -143,6 +160,10 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _today_key() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+
 def _atomic_write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + f".tmp{os.getpid()}_{threading.get_ident()}")
@@ -154,17 +175,38 @@ def _load_progress_unlocked() -> dict[str, Any]:
     try:
         data = json.loads(PROGRESS_FILE.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return {"questions": {}}
+        return {"questions": {}, "daily": {}}
     except (OSError, json.JSONDecodeError):
         # Keep a copy of a corrupt file instead of silently losing it.
         try:
             PROGRESS_FILE.replace(PROGRESS_FILE.with_suffix(f".corrupt_{int(time.time())}.json"))
         except OSError:
             pass
-        return {"questions": {}}
+        return {"questions": {}, "daily": {}}
     if not isinstance(data, dict) or not isinstance(data.get("questions"), dict):
-        return {"questions": {}}
+        return {"questions": {}, "daily": {}}
+    if not isinstance(data.get("daily"), dict):
+        data["daily"] = {}
     return data
+
+
+def _record_daily_activity_unlocked(
+    data: dict[str, Any],
+    attempts_delta: int = 0,
+    solved_delta: int = 0,
+    focus_minutes_delta: int = 0,
+) -> None:
+    daily = data.get("daily")
+    if not isinstance(daily, dict):
+        daily = {}
+        data["daily"] = daily
+    key = _today_key()
+    rec = daily.get(key) if isinstance(daily.get(key), dict) else {}
+    daily[key] = {
+        "solved": max(0, int(rec.get("solved") or 0) + int(solved_delta)),
+        "attempts": max(0, int(rec.get("attempts") or 0) + int(attempts_delta)),
+        "focus_minutes": max(0, int(rec.get("focus_minutes") or 0) + int(focus_minutes_delta)),
+    }
 
 
 def load_progress() -> dict[str, Any]:
@@ -229,9 +271,38 @@ def load_pack(pack_id: str) -> dict[str, Any] | None:
     return None
 
 
-def list_packs() -> list[dict[str, Any]]:
-    progress = load_progress()["questions"]
-    out: list[dict[str, Any]] = []
+def _pack_summary(pack: dict[str, Any], progress: dict[str, Any], fallback_id: str = "") -> dict[str, Any]:
+    pid = str(pack.get("id") or fallback_id)
+    questions = [q for q in (pack.get("questions") or []) if isinstance(q, dict)]
+    qids = [q.get("id") for q in questions]
+    mcq_count = sum(1 for q in questions if _question_type(q) == "mcq")
+    code_count = len(questions) - mcq_count
+    total_points = 0
+    for q in questions:
+        try:
+            total_points += int(q.get("points", 0))
+        except (TypeError, ValueError, AttributeError):
+            pass
+    return {
+        "id": pid,
+        "title": pack.get("title") or fallback_id or pid,
+        "description": pack.get("description") or "",
+        "builtin": bool(pack.get("builtin")),
+        "order": pack.get("order", 100),
+        "exam_minutes": pack.get("exam_minutes", 40),
+        "provider": pack.get("provider") or ("builtin" if pack.get("builtin") else ""),
+        "question_mode": _mode_from_counts(mcq_count, code_count),
+        "mcq_count": mcq_count,
+        "code_count": code_count,
+        "question_count": len(qids),
+        "total_points": total_points,
+        "created_at": pack.get("created_at") or "",
+        "solved_count": sum(1 for qid in qids if progress.get(qid, {}).get("passed")),
+    }
+
+
+def _iter_all_packs_raw() -> list[dict[str, Any]]:
+    packs: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     for directory in _pack_search_dirs():
         if not directory.is_dir():
@@ -247,32 +318,14 @@ def list_packs() -> list[dict[str, Any]]:
             if pid in seen_ids:
                 continue
             seen_ids.add(pid)
-            questions = [q for q in (pack.get("questions") or []) if isinstance(q, dict)]
-            qids = [q.get("id") for q in questions]
-            mcq_count = sum(1 for q in questions if _question_type(q) == "mcq")
-            code_count = len(questions) - mcq_count
-            total_points = 0
-            for q in questions:
-                try:
-                    total_points += int(q.get("points", 0))
-                except (TypeError, ValueError, AttributeError):
-                    pass
-            out.append({
-                "id": pid,
-                "title": pack.get("title") or path.stem,
-                "description": pack.get("description") or "",
-                "builtin": bool(pack.get("builtin")),
-                "order": pack.get("order", 100),
-                "exam_minutes": pack.get("exam_minutes", 40),
-                "provider": pack.get("provider") or ("builtin" if pack.get("builtin") else ""),
-                "question_mode": _mode_from_counts(mcq_count, code_count),
-                "mcq_count": mcq_count,
-                "code_count": code_count,
-                "question_count": len(qids),
-                "total_points": total_points,
-                "created_at": pack.get("created_at") or "",
-                "solved_count": sum(1 for qid in qids if progress.get(qid, {}).get("passed")),
-            })
+            pack.setdefault("id", pid)
+            packs.append(pack)
+    return packs
+
+
+def list_packs() -> list[dict[str, Any]]:
+    progress = load_progress()["questions"]
+    out: list[dict[str, Any]] = [_pack_summary(pack, progress, str(pack.get("id") or "")) for pack in _iter_all_packs_raw()]
 
     def sort_key(p: dict[str, Any]) -> tuple[int, float, str]:
         try:
@@ -289,6 +342,149 @@ def list_packs() -> list[dict[str, Any]]:
     except ValueError:
         out.sort(key=lambda p: (int(p["order"]) if str(p["order"]).isdigit() else 100, str(p["id"])))
     return out
+
+
+def compute_analytics() -> dict[str, Any]:
+    prog = load_progress()
+    qprog = prog.get("questions") if isinstance(prog.get("questions"), dict) else {}
+    daily = prog.get("daily") if isinstance(prog.get("daily"), dict) else {}
+
+    with _packs_lock:
+        raw_packs = _iter_all_packs_raw()
+    nbs = notebooks.list_notebooks(NOTEBOOKS_DIR)
+
+    def _day_stats(dk: str) -> dict[str, int]:
+        rec = daily.get(dk)
+        if not isinstance(rec, dict):
+            return {"solved": 0, "attempts": 0, "focus_minutes": 0}
+        return {
+            "solved": max(0, int(rec.get("solved") or 0)),
+            "attempts": max(0, int(rec.get("attempts") or 0)),
+            "focus_minutes": max(0, int(rec.get("focus_minutes") or 0)),
+        }
+
+    def _active(st: dict[str, int]) -> bool:
+        return st["solved"] > 0 or st["attempts"] > 0 or st["focus_minutes"] > 0
+
+    today_dt = date.today()
+    today_key = today_dt.strftime("%Y-%m-%d")
+    cursor = today_dt
+    if not _active(_day_stats(today_key)):
+        cursor = today_dt - timedelta(days=1)
+    streak_days = 0
+    while _active(_day_stats(cursor.strftime("%Y-%m-%d"))):
+        streak_days += 1
+        cursor -= timedelta(days=1)
+
+    last_7_days: list[dict[str, Any]] = []
+    for offset in range(6, -1, -1):
+        d = today_dt - timedelta(days=offset)
+        dk = d.strftime("%Y-%m-%d")
+        st = _day_stats(dk)
+        last_7_days.append({
+            "date": dk,
+            "label": _WEEKDAY_TR[d.weekday()],
+            "solved": st["solved"],
+            "attempts": st["attempts"],
+            "focus_minutes": st["focus_minutes"],
+        })
+    today_entry = dict(last_7_days[-1])
+
+    seen_qids: set[str] = set()
+    total_q = 0
+    total_solved = 0
+    total_attempted = 0
+    total_points = 0
+    max_points = 0
+    topic_map: dict[str, dict[str, int]] = {}
+
+    for pack in raw_packs:
+        for q in pack.get("questions") or []:
+            if not isinstance(q, dict):
+                continue
+            qid = str(q.get("id") or "").strip()
+            if not qid or qid in seen_qids:
+                continue
+            seen_qids.add(qid)
+            total_q += 1
+            try:
+                pts = max(0, int(q.get("points", 0)))
+            except (TypeError, ValueError):
+                pts = 0
+            max_points += pts
+            p = qprog.get(qid) if isinstance(qprog.get(qid), dict) else {}
+            is_solved = bool(p.get("passed"))
+            is_attempted = bool(int(p.get("attempts") or 0) > 0 or is_solved)
+            if is_solved:
+                total_solved += 1
+                total_points += pts
+            if is_attempted:
+                total_attempted += 1
+            topic = str(q.get("topic") or "Genel").strip() or "Genel"
+            trec = topic_map.setdefault(topic, {"total": 0, "attempted": 0, "solved": 0})
+            trec["total"] += 1
+            if is_attempted:
+                trec["attempted"] += 1
+            if is_solved:
+                trec["solved"] += 1
+
+    topics: list[dict[str, Any]] = []
+    for tname, trec in topic_map.items():
+        att = trec["attempted"]
+        sol = trec["solved"]
+        topics.append({
+            "topic": tname,
+            "total": trec["total"],
+            "attempted": att,
+            "solved": sol,
+            "accuracy_pct": round(sol / att * 100) if att else None,
+        })
+    topics.sort(key=lambda item: (
+        0 if item["attempted"] > 0 else 1,
+        item["accuracy_pct"] if item["accuracy_pct"] is not None else 999,
+        -item["attempted"],
+        item["topic"].lower(),
+    ))
+
+    weak_topics = [
+        t for t in topics
+        if t["attempted"] > 0 and t["accuracy_pct"] is not None and t["accuracy_pct"] < 75
+    ][:5]
+    if not weak_topics:
+        weak_topics = [
+            t for t in topics
+            if t["attempted"] > 0 and t["accuracy_pct"] is not None and t["accuracy_pct"] < 100
+        ][:5]
+
+    fc_total = sum(int(nb.get("flashcard_count") or 0) for nb in nbs)
+    fc_mastered = sum(int(nb.get("mastered_count") or 0) for nb in nbs)
+    focus_total = sum(
+        max(0, int(v.get("focus_minutes") or 0))
+        for v in daily.values()
+        if isinstance(v, dict)
+    )
+
+    return {
+        "ok": True,
+        "streak_days": streak_days,
+        "today": today_entry,
+        "totals": {
+            "packs": len(raw_packs),
+            "questions": total_q,
+            "solved": total_solved,
+            "attempted": total_attempted,
+            "accuracy_pct": round(total_solved / total_attempted * 100) if total_attempted else 0,
+            "points": total_points,
+            "max_points": max_points,
+            "notebooks": len(nbs),
+            "flashcards_total": fc_total,
+            "flashcards_mastered": fc_mastered,
+            "focus_minutes_total": focus_total,
+        },
+        "last_7_days": last_7_days,
+        "topics": topics,
+        "weak_topics": weak_topics,
+    }
 
 
 def find_question(pack_id: str | None, question_id: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -356,29 +552,296 @@ def get_lan_ipv4_addresses() -> list[str]:
 
 # --------------------------------------------------------------------------- file extraction
 
-def extract_text(filename: str, raw: bytes) -> tuple[str | None, str | None]:
-    """Returns (text, error)."""
+def _local_tag(tag: Any) -> str:
+    s = str(tag or "")
+    return s.rsplit("}", 1)[-1] if "}" in s else s
+
+
+def _read_zip_member_capped(zf: zipfile.ZipFile, info: zipfile.ZipInfo, max_bytes: int) -> bytes | None:
+    out = bytearray()
+    with zf.open(info, "r") as fp:
+        while True:
+            chunk = fp.read(65536)
+            if not chunk:
+                break
+            out.extend(chunk)
+            if len(out) > max_bytes:
+                return None
+    return bytes(out)
+
+
+def _extract_xml_p_texts(xml_bytes: bytes) -> list[str]:
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError:
+        return []
+    paras: list[str] = []
+    for elem in root.iter():
+        if _local_tag(elem.tag) != "p":
+            continue
+        chunks: list[str] = []
+        for sub in elem.iter():
+            ltag = _local_tag(sub.tag)
+            if ltag == "t" and sub.text:
+                chunks.append(sub.text)
+            elif ltag == "tab":
+                chunks.append("\t")
+            elif ltag == "br":
+                chunks.append("\n")
+        line = "".join(chunks).strip()
+        if line:
+            paras.append(line)
+    return paras
+
+
+def _extract_pptx(raw: bytes) -> tuple[str | None, dict[str, Any], str | None]:
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw))
+    except zipfile.BadZipFile:
+        return None, {}, "PPTX dosyası geçerli bir ZIP/PPTX arşivi değil."
+    with zf:
+        slide_entries: list[tuple[int, zipfile.ZipInfo]] = []
+        info_by_name = {info.filename: info for info in zf.infolist()}
+        for info in zf.infolist():
+            m = re.match(r"^ppt/slides/slide(\d+)\.xml$", info.filename)
+            if m:
+                slide_entries.append((int(m.group(1)), info))
+        slide_entries.sort(key=lambda item: item[0])
+        if not slide_entries:
+            return None, {}, "PPTX dosyasından metin çıkmadı."
+        slide_blocks: list[str] = []
+        for slide_num, info in slide_entries:
+            xml_bytes = _read_zip_member_capped(zf, info, 20 * 1024 * 1024)
+            if xml_bytes is None:
+                continue
+            paras = _extract_xml_p_texts(xml_bytes)
+            notes_info = info_by_name.get(f"ppt/notesSlides/notesSlide{slide_num}.xml")
+            if notes_info is not None:
+                notes_bytes = _read_zip_member_capped(zf, notes_info, 10 * 1024 * 1024)
+                if notes_bytes is not None:
+                    note_paras = _extract_xml_p_texts(notes_bytes)
+                    if note_paras:
+                        paras.append("[Konuşmacı Notu] " + " ".join(note_paras))
+            if paras:
+                slide_blocks.append(f"--- Slayt {slide_num} ---\n" + "\n".join(paras))
+        if not slide_blocks:
+            return None, {}, "PPTX dosyasından metin çıkmadı."
+        return "\n\n".join(slide_blocks), {"format": "pptx", "slides": len(slide_entries)}, None
+
+
+def _extract_docx_paragraph(p_elem: ET.Element) -> str:
+    chunks: list[str] = []
+    for sub in p_elem.iter():
+        ltag = _local_tag(sub.tag)
+        if ltag == "t" and sub.text:
+            chunks.append(sub.text)
+        elif ltag == "tab":
+            chunks.append("\t")
+        elif ltag == "br":
+            chunks.append("\n")
+    return "".join(chunks).strip()
+
+
+def _extract_docx(raw: bytes) -> tuple[str | None, dict[str, Any], str | None]:
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw))
+    except zipfile.BadZipFile:
+        return None, {}, "DOCX dosyası geçerli bir ZIP/DOCX arşivi değil."
+    with zf:
+        try:
+            doc_info = zf.getinfo("word/document.xml")
+        except KeyError:
+            return None, {}, "DOCX içinde word/document.xml bulunamadı."
+        xml_bytes = _read_zip_member_capped(zf, doc_info, 40 * 1024 * 1024)
+        if xml_bytes is None:
+            return None, {}, "DOCX içeriği çok büyük."
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError as exc:
+        return None, {}, f"DOCX XML çözülemedi: {exc}"
+
+    body = next((child for child in root if _local_tag(child.tag) == "body"), root)
+    blocks: list[str] = []
+    para_count = 0
+
+    def _walk(container: ET.Element) -> None:
+        nonlocal para_count
+        for child in container:
+            ltag = _local_tag(child.tag)
+            if ltag == "p":
+                txt = _extract_docx_paragraph(child)
+                if txt:
+                    blocks.append(txt)
+                    para_count += 1
+            elif ltag == "tbl":
+                for tr in child:
+                    if _local_tag(tr.tag) != "tr":
+                        continue
+                    cells: list[str] = []
+                    for tc in tr:
+                        if _local_tag(tc.tag) != "tc":
+                            continue
+                        cell_parts = [
+                            _extract_docx_paragraph(p)
+                            for p in tc.iter()
+                            if _local_tag(p.tag) == "p"
+                        ]
+                        cells.append(" ".join(p for p in cell_parts if p).strip())
+                    if any(cells):
+                        blocks.append(" | ".join(cells))
+                        para_count += 1
+            else:
+                _walk(child)
+
+    _walk(body)
+    if not blocks:
+        return None, {}, "DOCX dosyasından metin çıkmadı."
+    return "\n\n".join(blocks), {"format": "docx", "paragraphs": para_count}, None
+
+
+def _extract_odf(raw: bytes, fmt: str) -> tuple[str | None, dict[str, Any], str | None]:
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw))
+    except zipfile.BadZipFile:
+        return None, {}, f"{fmt.upper()} dosyası geçerli bir arşiv değil."
+    with zf:
+        try:
+            info = zf.getinfo("content.xml")
+        except KeyError:
+            return None, {}, f"{fmt.upper()} içinde content.xml bulunamadı."
+        xml_bytes = _read_zip_member_capped(zf, info, 40 * 1024 * 1024)
+        if xml_bytes is None:
+            return None, {}, f"{fmt.upper()} içeriği çok büyük."
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError as exc:
+        return None, {}, f"{fmt.upper()} XML çözülemedi: {exc}"
+
+    blocks: list[str] = []
+
+    def _walk(node: ET.Element) -> None:
+        if _local_tag(node.tag) in ("p", "h"):
+            txt = "".join(node.itertext()).strip()
+            if txt:
+                blocks.append(txt)
+            return
+        for child in node:
+            _walk(child)
+
+    _walk(root)
+    if not blocks:
+        return None, {}, f"{fmt.upper()} dosyasından metin çıkmadı."
+    return "\n\n".join(blocks), {"format": fmt}, None
+
+
+def _extract_zip_archive(raw: bytes) -> tuple[str | None, dict[str, Any], str | None]:
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw))
+    except zipfile.BadZipFile:
+        return None, {}, "ZIP arşivi bozuk veya okunamıyor."
+
+    sections: list[str] = []
+    extracted_names: list[str] = []
+    processed = 0
+    total_uncompressed = 0
+
+    with zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            name = info.filename or ""
+            if not name or name.startswith("/") or "\\" in name:
+                continue
+            parts = Path(name).parts
+            if ".." in parts or "__MACOSX" in parts:
+                continue
+            base = Path(name).name
+            if base == ".DS_Store" or base.startswith("._"):
+                continue
+            inner_ext = Path(name).suffix.lower()
+            if inner_ext == ".zip" or inner_ext not in _ZIP_ALLOWED_EXTS:
+                continue
+            if processed >= MAX_ZIP_FILES:
+                break
+            remaining = MAX_ZIP_TOTAL_BYTES - total_uncompressed
+            if remaining <= 0:
+                break
+            try:
+                inner_bytes = _read_zip_member_capped(zf, info, remaining)
+            except (zipfile.BadZipFile, RuntimeError, OSError, zlib.error):
+                continue
+            if inner_bytes is None:
+                continue
+            total_uncompressed += len(inner_bytes)
+            processed += 1
+            inner_text, _, _ = extract_text_with_meta(name, inner_bytes)
+            if inner_text and inner_text.strip():
+                extracted_names.append(name)
+                sections.append(f"=== Dosya: {name} ===\n{inner_text.strip()}")
+
+    if not sections:
+        return None, {}, "ZIP arşivi içinde okunabilir desteklenen metin/belge bulunamadı."
+    return (
+        "\n\n".join(sections),
+        {"format": "zip", "files_count": len(extracted_names), "files": extracted_names[:20]},
+        None,
+    )
+
+
+def _decode_text_bytes(raw: bytes) -> tuple[str | None, str | None]:
+    for enc in ("utf-8-sig", "utf-8"):
+        try:
+            return raw.decode(enc), None
+        except UnicodeDecodeError:
+            continue
+    if b"\x00" in raw[:4096]:
+        return None, "Dosya ikili (binary) görünüyor; metin, kod, .pdf, .pptx, .docx, .zip veya .ipynb yükle."
+    try:
+        return raw.decode("cp1254"), None
+    except UnicodeDecodeError:
+        return raw.decode("latin-1"), None
+
+
+def extract_text_with_meta(filename: str, raw: bytes) -> tuple[str | None, dict[str, Any], str | None]:
+    """Returns ``(text, meta, error)`` across PDF, PPTX, DOCX, ODT/ODP, ZIP, IPYNB, HTML and text."""
     ext = Path(filename or "").suffix.lower()
     if ext == ".pdf":
         pdftotext = "/usr/bin/pdftotext"
         if not os.path.exists(pdftotext):
-            return None, "PDF okumak için pdftotext gerekli (poppler-utils paketi)."
+            return None, {}, "PDF okumak için pdftotext gerekli (poppler-utils paketi)."
         try:
-            proc = subprocess.run([pdftotext, "-layout", "-enc", "UTF-8", "-", "-"], input=raw,
-                                  capture_output=True, timeout=60)
+            proc = subprocess.run(
+                [pdftotext, "-layout", "-enc", "UTF-8", "-", "-"],
+                input=raw,
+                capture_output=True,
+                timeout=90,
+            )
         except subprocess.TimeoutExpired:
-            return None, "PDF çözümleme zaman aşımına uğradı."
+            return None, {}, "PDF çözümleme zaman aşımına uğradı."
         if proc.returncode != 0:
-            return None, f"PDF okunamadı: {proc.stderr.decode('utf-8', 'replace')[:300]}"
+            return None, {}, f"PDF okunamadı: {proc.stderr.decode('utf-8', 'replace')[:300]}"
         text = proc.stdout.decode("utf-8", errors="replace")
         if not text.strip():
-            return None, "PDF'ten metin çıkmadı (taranmış görüntü olabilir)."
-        return text, None
+            return None, {}, "PDF'ten metin çıkmadı (taranmış görüntü olabilir)."
+        return text, {"format": "pdf", "pages": text.count("\f") + 1}, None
+
+    if ext == ".pptx":
+        return _extract_pptx(raw)
+
+    if ext == ".docx":
+        return _extract_docx(raw)
+
+    if ext in (".odt", ".odp"):
+        return _extract_odf(raw, ext.lstrip("."))
+
+    if ext == ".zip":
+        return _extract_zip_archive(raw)
+
     if ext == ".ipynb":
         try:
             nb = json.loads(raw.decode("utf-8-sig"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            return None, f"Notebook JSON okunamadı: {exc}"
+            return None, {}, f"Notebook JSON okunamadı: {exc}"
         parts: list[str] = []
         for cell in nb.get("cells", []) if isinstance(nb, dict) else []:
             if not isinstance(cell, dict):
@@ -391,18 +854,27 @@ def extract_text(filename: str, raw: bytes) -> tuple[str | None, str | None]:
                 parts.append(f"```python\n{src.rstrip()}\n```")
             else:
                 parts.append(src.rstrip())
-        return "\n\n".join(parts), None
-    for enc in ("utf-8-sig", "utf-8"):
-        try:
-            return raw.decode(enc), None
-        except UnicodeDecodeError:
-            continue
-    if b"\x00" in raw[:4096]:
-        return None, "Dosya ikili (binary) görünüyor; metin, kod, .pdf veya .ipynb yükle."
-    try:
-        return raw.decode("cp1254"), None
-    except UnicodeDecodeError:
-        return raw.decode("latin-1"), None
+        return "\n\n".join(parts), {"format": "ipynb", "cells": len(parts)}, None
+
+    if ext in (".html", ".htm"):
+        decoded, err = _decode_text_bytes(raw)
+        if err or decoded is None:
+            return None, {}, err or "HTML dosyası okunamadı."
+        clean_text, _ = notebooks.html_to_text(decoded)
+        if not clean_text.strip():
+            return None, {}, "HTML dosyasından metin çıkmadı."
+        return clean_text, {"format": "html"}, None
+
+    decoded, err = _decode_text_bytes(raw)
+    if err or decoded is None:
+        return None, {}, err
+    return decoded, {"format": ext.lstrip(".") or "txt"}, None
+
+
+def extract_text(filename: str, raw: bytes) -> tuple[str | None, str | None]:
+    """Returns (text, error)."""
+    text, _meta, err = extract_text_with_meta(filename, raw)
+    return text, err
 
 
 def preset_list() -> list[dict[str, Any]]:
@@ -436,7 +908,74 @@ class KodLabHandler(BaseHTTPRequestHandler):
     def _send_cors_headers(self) -> None:
         self.send_header("Access-Control-Allow-Origin", "*")
         self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-Filename, Content-Encoding, X-Source-Name")
+        self.send_header(
+            "Access-Control-Expose-Headers",
+            "Content-Disposition, X-Original-Bytes, X-Output-Bytes, X-Compression-Method, X-Under-Limit",
+        )
+
+    def _send_bytes(
+        self,
+        data: bytes,
+        content_type: str,
+        filename: str | None = None,
+        extra_headers: dict[str, str] | None = None,
+        status: int = 200,
+    ) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self._send_cors_headers()
+        if filename:
+            clean_name = re.sub(r"[\r\n\"\\]+", "_", str(filename)).strip() or "dosya.bin"
+            table = str.maketrans("çğıöşüÇĞİÖŞÜâîû", "cgiosuCGIOSUaiu")
+            ascii_name = re.sub(r"[^A-Za-z0-9._\-]+", "_", clean_name.translate(table)).strip("_") or "dosya.bin"
+            utf8_name = quote(clean_name, safe="")
+            self.send_header(
+                "Content-Disposition",
+                f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{utf8_name}',
+            )
+        if extra_headers:
+            for k, v in extra_headers.items():
+                self.send_header(k, str(v))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def _read_upload_bytes(self, max_bytes: int = MAX_RAW_UPLOAD) -> tuple[bytes, int, bool]:
+        length_hdr = self.headers.get("Content-Length")
+        if length_hdr is None:
+            raise ApiError(411, "Content-Length başlığı gerekli.")
+        try:
+            length = int(length_hdr)
+        except ValueError:
+            raise ApiError(400, "Geçersiz Content-Length.")
+        if length < 0:
+            raise ApiError(400, "Geçersiz Content-Length.")
+        if length > max_bytes:
+            self.close_connection = True
+            raise ApiError(413, f"Yükleme gövdesi {max_bytes // (1024 * 1024)} MB sınırını aşıyor.")
+        raw = self.rfile.read(length) if length else b""
+        encoding = (self.headers.get("Content-Encoding") or "").lower()
+        if "gzip" in encoding:
+            out = bytearray()
+            try:
+                with gzip.GzipFile(fileobj=io.BytesIO(raw), mode="rb") as gz:
+                    while True:
+                        chunk = gz.read(65536)
+                        if not chunk:
+                            break
+                        out.extend(chunk)
+                        if len(out) > MAX_DECOMPRESSED_BYTES:
+                            self.close_connection = True
+                            raise ApiError(413, "Sıkıştırılmış veri açıldığında 200 MB sınırını aşıyor.")
+            except ApiError:
+                raise
+            except (OSError, EOFError, zlib.error):
+                raise ApiError(400, "Gzip verisi bozuk.")
+            return bytes(out), length, True
+        return raw, length, False
 
     def _send_json(self, payload: Any, status: int = 200) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -467,7 +1006,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
             raise ApiError(400, "Geçersiz Content-Length.")
         if length > MAX_BODY:
             self.close_connection = True
-            raise ApiError(413, "İstek gövdesi 15 MB sınırını aşıyor.")
+            raise ApiError(413, "İstek gövdesi 32 MB sınırını aşıyor.")
         raw = self.rfile.read(length) if length else b""
         if not raw.strip():
             return {}
@@ -622,6 +1161,17 @@ class KodLabHandler(BaseHTTPRequestHandler):
                 raise ApiError(400, err or "Dosya okunamadı.")
             self._send_json({"ok": True, "filename": fpath.name, "text": text})
             return
+        if path == "/api/analytics":
+            self._send_json(compute_analytics())
+            return
+        m = re.fullmatch(r"/api/export/pack/([^/]+)", path)
+        if m:
+            self._get_export_pack(unquote(m.group(1)))
+            return
+        m = re.fullmatch(r"/api/export/notebook/([^/]+)", path)
+        if m:
+            self._get_export_notebook(unquote(m.group(1)))
+            return
         if path == "/api/cheatsheet":
             if CHEATSHEET_FILE.is_file():
                 try:
@@ -687,6 +1237,21 @@ class KodLabHandler(BaseHTTPRequestHandler):
 
     # ---- POST
     def _route_post(self, path: str) -> None:
+        # Routes that accept raw binary / auto-gzip uploads as well as JSON
+        if path == "/api/extract-file":
+            self._post_extract_file()
+            return
+        if path == "/api/compress-file":
+            self._post_compress_file()
+            return
+        if path == "/api/import/bundle":
+            self._post_import_bundle()
+            return
+        m_src = re.fullmatch(r"/api/notebooks/([^/]+)/sources", path)
+        if m_src:
+            self._post_notebook_add_source_req(unquote(m_src.group(1)))
+            return
+
         handlers = {
             "/api/credentials": self._post_credentials,
             "/api/providers/login": self._post_login,
@@ -696,7 +1261,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
             "/api/progress/save": self._post_progress_save,
             "/api/check-mcq": self._post_check_mcq,
             "/api/progress/reset": self._post_progress_reset,
-            "/api/extract-file": self._post_extract_file,
+            "/api/analytics/focus": self._post_analytics_focus,
             "/api/generate-pack": self._post_generate_pack,
             "/api/ai-coach": self._post_ai_coach,
             "/api/notebooks": self._post_notebook_create,
@@ -707,10 +1272,6 @@ class KodLabHandler(BaseHTTPRequestHandler):
             handler(self._read_json())
             return
 
-        m = re.fullmatch(r"/api/notebooks/([^/]+)/sources", path)
-        if m:
-            self._post_notebook_add_source(unquote(m.group(1)), self._read_json())
-            return
         m = re.fullmatch(r"/api/notebooks/([^/]+)/study-guide", path)
         if m:
             self._post_notebook_study_guide(unquote(m.group(1)), self._read_json())
@@ -754,6 +1315,17 @@ class KodLabHandler(BaseHTTPRequestHandler):
         )
         self._send_json({"ok": True, "notebook": nb})
 
+    def _post_notebook_add_source_req(self, nb_id: str) -> None:
+        ctype = (self.headers.get("Content-Type") or "").lower()
+        if "application/json" in ctype:
+            body = self._read_json()
+        else:
+            raw, _, _ = self._read_upload_bytes()
+            filename = unquote(self.headers.get("X-Filename") or "dosya.txt")
+            name = unquote(self.headers.get("X-Source-Name") or "").strip() or Path(filename).name
+            body = {"kind": "file", "name": name, "filename": filename, "raw_bytes": raw}
+        self._post_notebook_add_source(nb_id, body)
+
     def _post_notebook_add_source(self, nb_id: str, body: dict[str, Any]) -> None:
         source, nb = notebooks.add_source(NOTEBOOKS_DIR, nb_id, body, extract_text)
         self._send_json({"ok": True, "source": source, "notebook": nb})
@@ -781,9 +1353,15 @@ class KodLabHandler(BaseHTTPRequestHandler):
         self._send_json(res)
 
     def _post_notebook_flashcard_update(self, nb_id: str, fc_id: str, body: dict[str, Any]) -> None:
-        if "mastered" not in body:
-            raise ApiError(400, "'mastered' alanı gerekli.")
-        fc = notebooks.update_flashcard(NOTEBOOKS_DIR, nb_id, fc_id, body.get("mastered"))
+        if "confidence" not in body and "mastered" not in body:
+            raise ApiError(400, "'confidence' veya 'mastered' alanı gerekli.")
+        fc = notebooks.update_flashcard(
+            NOTEBOOKS_DIR,
+            nb_id,
+            fc_id,
+            mastered=body.get("mastered"),
+            confidence=body.get("confidence"),
+        )
         self._send_json({"ok": True, "flashcard": fc})
 
     def _post_notebook_chat(self, nb_id: str, body: dict[str, Any]) -> None:
@@ -810,6 +1388,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
             focus_topics=(str(body["focus_topics"]).strip() or None) if body.get("focus_topics") else None,
             model=body.get("model") or None,
             custom_command=body.get("custom_command") or None,
+            subject=(str(body["subject"]).strip() or None) if body.get("subject") else None,
         )
         self._send_json(res, 200 if res.get("ok") else 502)
 
@@ -864,6 +1443,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
                 if all_passed:
                     entry["passed"] = True
                 data["questions"][qid] = entry
+                _record_daily_activity_unlocked(data, attempts_delta=1, solved_delta=1 if newly_solved else 0)
                 _atomic_write_json(PROGRESS_FILE, data)
         res["newly_solved"] = newly_solved
         self._send_json(res)
@@ -938,6 +1518,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
             elif not correct:
                 entry["solved_at"] = None
             data["questions"][qkey] = entry
+            _record_daily_activity_unlocked(data, attempts_delta=1, solved_delta=1 if newly_solved else 0)
             _atomic_write_json(PROGRESS_FILE, data)
             attempts = entry["attempts"]
         self._send_json({
@@ -973,21 +1554,292 @@ class KodLabHandler(BaseHTTPRequestHandler):
             _atomic_write_json(PROGRESS_FILE, data)
         self._send_json({"ok": True})
 
-    def _post_extract_file(self, body: dict[str, Any]) -> None:
-        filename = str(body.get("filename") or "dosya.txt")
-        b64 = body.get("content_base64")
-        if not isinstance(b64, str) or not b64:
-            raise ApiError(400, "'content_base64' gerekli.")
-        if "," in b64[:100] and b64.startswith("data:"):
-            b64 = b64.split(",", 1)[1]
+    def _post_analytics_focus(self, body: dict[str, Any]) -> None:
+        minutes = body.get("minutes")
+        if not isinstance(minutes, int) or isinstance(minutes, bool) or not (1 <= minutes <= 180):
+            raise ApiError(400, "'minutes' 1 ile 180 arasında tam sayı olmalı.")
+        with _progress_lock:
+            data = _load_progress_unlocked()
+            _record_daily_activity_unlocked(data, focus_minutes_delta=minutes)
+            _atomic_write_json(PROGRESS_FILE, data)
+        self._send_json({"ok": True, "analytics": compute_analytics()})
+
+    def _get_export_pack(self, pack_id: str) -> None:
+        pack = load_pack(pack_id)
+        if pack is None:
+            raise ApiError(404, f"Paket bulunamadı: {pack_id}")
+        bundle = {
+            "lunax_bundle": "1.0",
+            "kind": "pack",
+            "exported_at": _now_iso(),
+            "pack": pack,
+        }
+        slug = providers._slugify(str(pack.get("title") or pack_id), 40)
+        qs = parse_qs(urlsplit(self.path).query)
+        fmt = ((qs.get("format") or ["zip"])[0] or "zip").strip().lower()
+        bundle_json = json.dumps(bundle, ensure_ascii=False, indent=2).encode("utf-8")
+        if fmt == "json":
+            self._send_bytes(bundle_json, "application/json; charset=utf-8", filename=f"{slug}.lunax.json")
+            return
+
+        questions = [q for q in (pack.get("questions") or []) if isinstance(q, dict)]
+        md_lines = [
+            f"# {pack.get('title') or pack_id}",
+            "",
+            f"- **Mod:** {pack.get('question_mode') or 'mixed'}",
+            f"- **Soru Sayısı:** {len(questions)}",
+            "",
+        ]
+        if pack.get("description"):
+            md_lines.extend([str(pack["description"]), ""])
+        for idx, q in enumerate(questions, 1):
+            q_title = str(q.get("title") or f"Soru {idx}")
+            q_topic = str(q.get("topic") or "Genel")
+            q_prompt = str(q.get("prompt") or "").strip()
+            md_lines.extend([
+                f"## {idx}. {q_title}",
+                f"**Konu:** {q_topic}",
+                "",
+                q_prompt,
+                "",
+            ])
+        zbuf = io.BytesIO()
+        with zipfile.ZipFile(zbuf, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+            zf.writestr("bundle.json", bundle_json)
+            zf.writestr("ozet.md", "\n".join(md_lines).encode("utf-8"))
+        self._send_bytes(zbuf.getvalue(), "application/zip", filename=f"{slug}.lunax.zip")
+
+    def _get_export_notebook(self, nb_id: str) -> None:
+        nb_raw = notebooks.export_notebook_raw(NOTEBOOKS_DIR, nb_id)
+        bundle = {
+            "lunax_bundle": "1.0",
+            "kind": "notebook",
+            "exported_at": _now_iso(),
+            "notebook": nb_raw,
+        }
+        slug = notebooks._slugify(str(nb_raw.get("title") or nb_id), 40)
+        qs = parse_qs(urlsplit(self.path).query)
+        fmt = ((qs.get("format") or ["zip"])[0] or "zip").strip().lower()
+        bundle_json = json.dumps(bundle, ensure_ascii=False, indent=2).encode("utf-8")
+        if fmt == "json":
+            self._send_bytes(bundle_json, "application/json; charset=utf-8", filename=f"{slug}.lunax.json")
+            return
+
+        zbuf = io.BytesIO()
+        with zipfile.ZipFile(zbuf, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+            zf.writestr("bundle.json", bundle_json)
+            sg = nb_raw.get("study_guide")
+            if isinstance(sg, dict) and str(sg.get("markdown") or "").strip():
+                zf.writestr("calisma_kilavuzu.md", str(sg["markdown"]).encode("utf-8"))
+            cards = [c for c in (nb_raw.get("flashcards") or []) if isinstance(c, dict)]
+            fc_lines = [f"# {nb_raw.get('title') or nb_id} — Bilgi Kartları", ""]
+            if not cards:
+                fc_lines.append("_Henüz bilgi kartı yok._")
+            else:
+                for idx, fc in enumerate(cards, 1):
+                    fc_lines.extend([
+                        f"## {idx}. {fc.get('topic') or 'Genel'}",
+                        f"**Soru:** {fc.get('front') or ''}",
+                        f"**Cevap:** {fc.get('back') or ''}",
+                        "",
+                    ])
+            zf.writestr("bilgi_kartlari.md", "\n".join(fc_lines).encode("utf-8"))
+        self._send_bytes(zbuf.getvalue(), "application/zip", filename=f"{slug}.lunax.zip")
+
+    def _post_import_bundle(self) -> None:
+        ctype = (self.headers.get("Content-Type") or "").lower()
+        cenc = (self.headers.get("Content-Encoding") or "").lower()
+        if "application/json" in ctype and "gzip" not in cenc:
+            bundle: Any = self._read_json()
+        else:
+            raw, _, _ = self._read_upload_bytes()
+            if not raw:
+                raise ApiError(400, "İçe aktarılacak dosya boş.")
+            if raw.startswith(b"PK"):
+                try:
+                    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                        try:
+                            info = zf.getinfo("bundle.json")
+                        except KeyError:
+                            raise ApiError(400, "ZIP paketi içinde 'bundle.json' bulunamadı.")
+                        b_bytes = _read_zip_member_capped(zf, info, MAX_BUNDLE_JSON_BYTES)
+                        if b_bytes is None:
+                            raise ApiError(413, "bundle.json 50 MB sınırını aşıyor.")
+                except zipfile.BadZipFile:
+                    raise ApiError(400, "Geçersiz ZIP paketi.")
+                try:
+                    bundle = json.loads(b_bytes.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise ApiError(400, f"bundle.json okunamadı: {exc}")
+            else:
+                try:
+                    bundle = json.loads(raw.decode("utf-8-sig"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise ApiError(400, f"Geçersiz JSON paketi: {exc}")
+
+        if not isinstance(bundle, dict):
+            raise ApiError(400, "Paket verisi geçerli bir JSON nesnesi olmalı.")
+        kind = str(bundle.get("kind") or "").strip().lower()
+        if kind == "pack":
+            raw_pack = bundle.get("pack")
+            if not isinstance(raw_pack, dict):
+                raise ApiError(400, "Paket verisinde geçerli 'pack' nesnesi yok.")
+            title = str(raw_pack.get("title") or "").strip()
+            questions = [q for q in (raw_pack.get("questions") or []) if isinstance(q, dict)]
+            if not title or not questions:
+                raise ApiError(400, "Pakette başlık ('title') ve en az bir soru ('questions') olmalı.")
+            mcq_count = sum(1 for q in questions if _question_type(q) == "mcq")
+            code_count = len(questions) - mcq_count
+            ts = int(time.time())
+            base_id = f"custom_imp_{ts}_{providers._slugify(title)}"
+            with _packs_lock:
+                pack_id = base_id
+                suffix = 2
+                while (USER_PACKS_DIR / f"{pack_id}.json").exists():
+                    pack_id = f"{base_id}_{suffix}"
+                    suffix += 1
+                new_pack = dict(raw_pack)
+                new_pack["id"] = pack_id
+                new_pack["title"] = title
+                new_pack["builtin"] = False
+                new_pack["created_at"] = _now_iso()
+                new_pack["question_mode"] = _mode_from_counts(mcq_count, code_count)
+                new_pack["questions"] = questions
+                _atomic_write_json(USER_PACKS_DIR / f"{pack_id}.json", new_pack)
+            summary = _pack_summary(new_pack, load_progress()["questions"], pack_id)
+            self._send_json({"ok": True, "kind": "pack", "item": summary})
+            return
+
+        if kind == "notebook":
+            saved_nb = notebooks.import_bundle_notebook(NOTEBOOKS_DIR, bundle.get("notebook"))
+            self._send_json({"ok": True, "kind": "notebook", "item": notebooks.notebook_public_view(saved_nb)})
+            return
+
+        raise ApiError(400, "Desteklenmeyen paket türü. 'pack' veya 'notebook' olmalı.")
+
+    def _post_compress_file(self) -> None:
+        qs = parse_qs(urlsplit(self.path).query)
+        target_raw = (qs.get("target_mb") or ["18"])[0]
         try:
-            raw = base64.b64decode(b64, validate=False)
-        except (binascii.Error, ValueError) as exc:
-            raise ApiError(400, f"Base64 çözülemedi: {exc}")
-        text, err = extract_text(filename, raw)
+            target_mb = float(target_raw)
+        except (TypeError, ValueError):
+            target_mb = 18.0
+        target_mb = max(1.0, min(50.0, target_mb))
+        target_bytes = int(target_mb * 1024 * 1024)
+
+        raw, _, _ = self._read_upload_bytes()
+        if not raw:
+            raise ApiError(400, "Sıkıştırılacak dosya verisi boş.")
+        filename = unquote(self.headers.get("X-Filename") or "dosya.bin")
+        safe_name = Path(filename).name or "dosya.bin"
+        stem = Path(safe_name).stem or "dosya"
+        ext = Path(safe_name).suffix.lower()
+
+        candidate_bytes = raw
+        candidate_name = safe_name
+        method = "zip"
+
+        if ext == ".pdf" and os.path.exists("/usr/bin/gs") and len(raw) > target_bytes:
+            with tempfile.TemporaryDirectory(prefix="lunax_gs_") as td:
+                in_pdf = Path(td) / "in.pdf"
+                out_pdf = Path(td) / "out.pdf"
+                in_pdf.write_bytes(raw)
+                try:
+                    proc = subprocess.run(
+                        [
+                            "/usr/bin/gs",
+                            "-sDEVICE=pdfwrite",
+                            "-dCompatibilityLevel=1.4",
+                            "-dPDFSETTINGS=/ebook",
+                            "-dNOPAUSE",
+                            "-dQUIET",
+                            "-dBATCH",
+                            f"-sOutputFile={out_pdf}",
+                            str(in_pdf),
+                        ],
+                        capture_output=True,
+                        timeout=90,
+                    )
+                    if proc.returncode == 0 and out_pdf.is_file():
+                        gs_bytes = out_pdf.read_bytes()
+                        if gs_bytes and len(gs_bytes) < len(raw):
+                            candidate_bytes = gs_bytes
+                            method = "ghostscript+zip"
+                except (subprocess.TimeoutExpired, OSError):
+                    pass
+
+        zbuf = io.BytesIO()
+        with zipfile.ZipFile(zbuf, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+            zf.writestr(candidate_name, candidate_bytes)
+        zip_bytes = zbuf.getvalue()
+
+        out_bytes = zip_bytes
+        out_name = f"{stem}.zip"
+        out_ctype = "application/zip"
+
+        if ext == ".pdf" and len(candidate_bytes) < len(raw) and len(candidate_bytes) < len(zip_bytes):
+            out_bytes = candidate_bytes
+            out_name = safe_name
+            out_ctype = "application/pdf"
+            method = "ghostscript"
+
+        if len(out_bytes) > target_bytes:
+            text, _err = extract_text(safe_name, raw)
+            if text and text.strip():
+                tbuf = io.BytesIO()
+                with zipfile.ZipFile(tbuf, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as tzf:
+                    tzf.writestr(f"{stem}_metin_ozeti.txt", text.encode("utf-8"))
+                text_zip_bytes = tbuf.getvalue()
+                if len(text_zip_bytes) <= target_bytes:
+                    out_bytes = text_zip_bytes
+                    out_name = f"{stem}_metin.zip"
+                    out_ctype = "application/zip"
+                    method = "text-extract+zip"
+
+        self._send_bytes(
+            out_bytes,
+            content_type=out_ctype,
+            filename=out_name,
+            extra_headers={
+                "X-Original-Bytes": str(len(raw)),
+                "X-Output-Bytes": str(len(out_bytes)),
+                "X-Compression-Method": method,
+                "X-Under-Limit": "true" if len(out_bytes) <= target_bytes else "false",
+            },
+        )
+
+    def _post_extract_file(self) -> None:
+        ctype = (self.headers.get("Content-Type") or "").lower()
+        if "application/json" in ctype:
+            body = self._read_json()
+            filename = str(body.get("filename") or "dosya.txt")
+            b64 = body.get("content_base64")
+            if not isinstance(b64, str) or not b64:
+                raise ApiError(400, "'content_base64' gerekli.")
+            if "," in b64[:100] and b64.startswith("data:"):
+                b64 = b64.split(",", 1)[1]
+            try:
+                raw = base64.b64decode(b64, validate=False)
+            except (binascii.Error, ValueError) as exc:
+                raise ApiError(400, f"Base64 çözülemedi: {exc}")
+            transfer_bytes = len(raw)
+            was_gzip = False
+        else:
+            raw, transfer_bytes, was_gzip = self._read_upload_bytes()
+            filename = unquote(self.headers.get("X-Filename") or "dosya.txt")
+        text, meta, err = extract_text_with_meta(filename, raw)
         if err or text is None:
             raise ApiError(400, err or "Dosya okunamadı.")
-        self._send_json({"ok": True, "filename": Path(filename).name, "text": text, "chars": len(text)})
+        self._send_json({
+            "ok": True,
+            "filename": Path(filename).name,
+            "text": text,
+            "chars": len(text),
+            "original_bytes": len(raw),
+            "transfer_bytes": transfer_bytes,
+            "compressed_upload": was_gzip,
+            "meta": meta,
+        })
 
     def _post_generate_pack(self, body: dict[str, Any]) -> None:
         source = body.get("source_text")
@@ -1005,6 +1857,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
             custom_command=body.get("custom_command") or None,
             packs_dir=USER_PACKS_DIR,
             question_mode=str(body.get("question_mode") or "mixed"),
+            subject=(str(body["subject"]).strip() or None) if body.get("subject") else None,
         )
         self._send_json(res, 200 if res.get("ok") else 502)
 

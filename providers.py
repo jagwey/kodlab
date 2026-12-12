@@ -56,7 +56,7 @@ GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model
 ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2023-06-01"
 CLAUDE_API_MAX_TOKENS = 8192
-HTTP_USER_AGENT = "LunaxNote/3.0"
+HTTP_USER_AGENT = "LunaxNote/3.1"
 MAX_SOURCE_CHARS = 28000
 GEN_TIMEOUT = 120.0
 COACH_TIMEOUT = 60.0
@@ -697,6 +697,85 @@ def _slugify(text: str, limit: int = 32) -> str:
 
 QUESTION_MODES = ("mcq", "code", "mixed")
 
+SUBJECT_GUIDANCE = {
+    "auto": "Konuyu kaynak metne göre kendin belirle (yazılım notuysa Python/kodlama, matematik/fen/sözel notsa o dersin kavram ve problem mantığıyla soru üret).",
+    "code": "Ders / Alan: Python ve yazılım geliştirme. Çalıştırılabilir kodlama soruları, algoritma, veri yapıları ve kod çıktısı analizi odaklı sınav soruları üret.",
+    "math": "Ders / Alan: Matematik ve sayısal analiz. Denklem, adım adım çözüm, formül uygulaması ve kesin sonuç hesaplama odaklı sorular üret.",
+    "science": "Ders / Alan: Fen Bilimleri (Fizik / Kimya / Biyoloji). Temel kavram, yasa, deney düzeneği, neden-sonuç ve yorum soruları üret.",
+    "verbal": "Ders / Alan: Sözel dersler (Tarih / Edebiyat / Felsefe / Hukuk). Kavram, dönem, metin yorumu ve çıkarım soruları üret.",
+}
+
+
+def smart_sample_text(text: str, max_chars: int = MAX_SOURCE_CHARS) -> tuple[str, bool]:
+    """Return ``(sampled_text, was_sampled)`` covering start, middle, and end for long sources."""
+    src = str(text or "")
+    if max_chars <= 0 or len(src) <= max_chars:
+        return src, False
+
+    sep = "\n\n[... Bölüm geçişi / Akıllı örnekleme ...]\n\n"
+    n = len(src)
+
+    if max_chars < 600:
+        half = max(60, (max_chars - len(sep)) // 2)
+        head = src[:half].rstrip()
+        tail = src[max(half, n - half):].lstrip()
+        return f"{head}{sep}{tail}", True
+
+    num_windows = 5
+    budget = max(num_windows * 80, max_chars - 300)
+    win = max(80, budget // num_windows)
+
+    def _snap_start(pos: int, limit_end: int) -> int:
+        if pos <= 0:
+            return 0
+        # Prefer starting right after a newline near pos.
+        search_end = min(limit_end, pos + max(40, win // 4))
+        nl = src.find("\n", pos, search_end)
+        if nl != -1 and nl + 1 < limit_end:
+            return nl + 1
+        return pos
+
+    def _snap_end(start: int, raw_end: int) -> int:
+        end = min(n, raw_end)
+        if end >= n:
+            return n
+        search_start = max(start + max(40, win // 2), end - max(40, win // 4))
+        nl = src.rfind("\n", search_start, end)
+        if nl != -1 and nl > start:
+            return nl
+        return end
+
+    anchors = [
+        (0, False),
+        (int(n * 0.25), False),
+        (int(n * 0.50), False),
+        (int(n * 0.75), False),
+        (max(0, n - win), True),
+    ]
+
+    chunks: list[str] = []
+    prev_end = 0
+    for raw_start, is_tail in anchors:
+        s = max(raw_start, prev_end)
+        if s >= n:
+            continue
+        if is_tail:
+            e = n
+            s = _snap_start(s, e)
+        else:
+            s = _snap_start(s, min(n, s + win))
+            e = _snap_end(s, s + win)
+        if e <= s:
+            continue
+        piece = src[s:e].strip()
+        if piece:
+            chunks.append(piece)
+            prev_end = e
+
+    if not chunks:
+        return src[:max_chars], True
+    return sep.join(chunks), True
+
 
 def _normalize_mode(question_mode: Any) -> str:
     mode = str(question_mode or "mixed").strip().lower()
@@ -751,12 +830,15 @@ _MCQ_RULES = """- Çoktan seçmeli sorularda (type: "mcq") konu ders notları ne
 
 def _build_generation_prompt(source_text: str, source_filename: str | None, num_questions: int,
                              difficulty: str, title: str | None, focus_topics: str | None,
-                             question_mode: str = "mixed") -> str:
+                             question_mode: str = "mixed", subject: str | None = None) -> str:
     mode = _normalize_mode(question_mode)
     note = ""
-    if len(source_text) > MAX_SOURCE_CHARS:
-        source_text = source_text[:MAX_SOURCE_CHARS]
-        note = f"\n[NOT: Kaynak çok uzun olduğu için ilk {MAX_SOURCE_CHARS} karakter verildi.]\n"
+    source_text, was_sampled = smart_sample_text(source_text, MAX_SOURCE_CHARS)
+    if was_sampled:
+        note = (f"\n[NOT: Kaynak çok uzun olduğu için başından, ortasından ve sonundan akıllı örnekleme ile "
+                f"{len(source_text)} karakterlik bölümler verildi.]\n")
+    subj_key = str(subject or "auto").strip().lower()
+    subject_line = SUBJECT_GUIDANCE.get(subj_key, SUBJECT_GUIDANCE["auto"])
     if mode == "mcq":
         examples = [_MCQ_SCHEMA_EXAMPLE]
         role = "Sen deneyimli bir sınav hazırlayıcısısın."
@@ -794,6 +876,7 @@ def _build_generation_prompt(source_text: str, source_filename: str | None, num_
 
 KURALLAR:
 {kind_line}
+- Alan / Ders yönlendirmesi: {subject_line}
 - Zorluk: {difficulty}.{focus}{title_line}
 - Her sorunun "type" alanını açıkça yaz.
 - Tüm metinler doğal, sade Türkçe olsun; abartılı ifade kullanma.
@@ -984,7 +1067,7 @@ def generate_exam_pack(provider_id: str, source_text: str, source_filename: str 
                        num_questions: int = 5, difficulty: str = "karışık", title: str | None = None,
                        focus_topics: str | None = None, model: str | None = None,
                        custom_command: str | None = None, packs_dir: str | Path | None = None,
-                       question_mode: str = "mixed") -> dict[str, Any]:
+                       question_mode: str = "mixed", subject: str | None = None) -> dict[str, Any]:
     start = time.monotonic()
     question_mode = _normalize_mode(question_mode)
     source_text = (source_text or "").strip()
@@ -997,7 +1080,7 @@ def generate_exam_pack(provider_id: str, source_text: str, source_filename: str 
     difficulty = (difficulty or "karışık").strip() or "karışık"
 
     prompt = _build_generation_prompt(source_text, source_filename, num_questions, difficulty, title, focus_topics,
-                                      question_mode=question_mode)
+                                      question_mode=question_mode, subject=subject)
     res = call_provider(provider_id, prompt, model=model, custom_command=custom_command, timeout=GEN_TIMEOUT)
     provider_used = res.get("provider_used") or provider_id
     if not res["ok"]:

@@ -12,7 +12,7 @@
 - `builtin_00_hizli_quiz`: **12 şıklı** hızlı quiz ile toplam **40 yerleşik soru**.
 - Çoktan seçmeli (`mcq`), kod yazmalı (`code`) ve karışık (`mixed`) AI test üretimi, MCQ AI Koç, bağlantı test butonu.
 
-### v3.0.0 — Lunax Note: NotebookLM Çalışma Defteri, Doğrudan API'ler & Üçlü Release (Güncel)
+### v3.0.0 — Lunax Note: NotebookLM Çalışma Defteri, Doğrudan API'ler & Üçlü Release
 - **Marka:** Uygulama adı **Lunax Note** (`lunax-note`) olarak web, Fedora, Windows ve Android genelinde birleştirildi.
 - **NotebookLM Tarzı Çalışma Defterleri (`notebooks.py`, `#notebooksView`):**
   - Tek defterde çoklu kaynak (PDF/dosya, web URL kazıyıcı, hazır ders notları, metin), AI Çalışma Rehberi, etkileşimli çevirmeli Bilgi Kartları (Flashcards + ustalık takibi), kaynaklara dayalı Türkçe sohbet ve defterden tek tıkla sınav paketi üretimi.
@@ -23,6 +23,15 @@
   - **Fedora (Öncelikli):** Yerel **GTK4 + Libadwaita + WebKit6** uygulaması (`kodlab_desktop.py`) ve `lunax-note-3.0.0-1.fc*.noarch.rpm` (`packaging/fedora/`).
   - **Windows:** PyInstaller + `pywebview` tek dosyalık `LunaxNote-Windows-x64.exe` (`packaging/windows/`).
   - **Android:** Capacitor hibrit `LunaxNote-Android.apk` (`mobile/` — çevrimdışı 12 soruluk quiz & flashcard, telefondan Gemini/Claude API ile üretim, yerel Wi-Fi `--lan` ile PC Lunax Note bağlantısı).
+
+### v3.1.0 — Akıllı Sıkıştırma, Çoklu Belge & Ders, Analiz, Pomodoro ve `.lunax.zip` (Güncel)
+- **>20 MB Otomatik Gzip / ZIP + Ghostscript Sıkıştırma (`/api/compress-file`):** Büyük yüklemelerde istemci-sunucu `Content-Encoding: gzip` aktarımı, PDF'ler için `ghostscript` (RPM `Recommends: ghostscript`) tabanlı sıkıştırma ve büyük metin/belgeler için hedef boyut (`target_mb`) altında `.zip` arşivleme + paylaşım akışı (`compressShareBtn`).
+- **Genişletilmiş Belge Ayrıştırıcıları (`/api/extract-file`):** Standart Python/PDF/Markdown/Notebook dosyalarına ek olarak `.pptx`, `.docx`, `.odt`, `.odp` ve çoklu dosya içeren `.zip` paketlerinden doğrudan metin çıkarma.
+- **Taşınabilir `.lunax.zip` Dışa / İçe Aktarma:** Sınav paketleri (`/api/export/pack/<id>`) ve çalışma defterleri için `bundle.json` + `.md` içeren `.lunax.zip` dışa aktarma ve tek tıkla içe aktarma (`importBundleBtn`).
+- **Çoklu Ders Desteği:** Sadece Python değil, genel dersler için çoklu konu ve soru üretimi.
+- **Analiz Görünümü (`/api/analytics`, `navAnalyticsBtn`):** Çalışma serisi (`streak_days`), günlük (`today`) ve genel (`totals`) özetler, son 7 günlük aktivite (`last_7_days`), konu dağılımı (`topics`) ve zayıf konular (`weak_topics`).
+- **Pomodoro Odak Sayacı (`pomodoroPill`):** Arayüze gömülü odaklanma ve mola zamanlayıcısı.
+- **3 Seviyeli Bilgi Kartları (Flashcards):** 3 aşamalı ustalık değerlendirmesi ile tekrar odaklı çalışma akışı.
 
 ---
 
