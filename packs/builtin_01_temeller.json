@@ -1,0 +1,279 @@
+{
+  "id": "builtin_01_temeller",
+  "title": "Aşama 1: Temeller, String & Veri Yapıları",
+  "description": "Bölüm 1–13: Operatörler, bileşik atama, geometri, string metodları, listeler, random, demetler, sözlükler ve kümeler.",
+  "builtin": true,
+  "order": 1,
+  "exam_minutes": 40,
+  "provider": "builtin",
+  "questions": [
+    {
+      "id": "a1_q1_denklem",
+      "title": "Soru 1: Matematiksel Denklem ve Yuvarlama",
+      "topic": "Operatörler & Öncelik",
+      "difficulty": "kolay",
+      "points": 10,
+      "prompt": "Verilen `x` değeri için aşağıdaki matematiksel denklemi hesapla ve sonucu `round(sonuc, 3)` ile 3 ondalık basamağa yuvarlayarak döndür.\n\nFormül: ((2 - 3*x) / 5) + ((5 * (3*(x**2) - 4)) / (2*x - 4))",
+      "traps": [
+        "Bölme ve çarpma önceliklerini parantez ile garantiye al.",
+        "Üs alma `*2` değil `**2` operatörüdür."
+      ],
+      "examples": "denklem_hesapla(5) -> 56.567\ndenklem_hesapla(1) -> 2.3",
+      "starter_code": "def denklem_hesapla(x):\n    # Sonucu hesaplayıp round(sonuc, 3) döndür\n    pass\n",
+      "solution_code": "def denklem_hesapla(x):\n    sonuc = ((2 - 3 * x) / 5) + ((5 * (3 * (x ** 2) - 4)) / (2 * x - 4))\n    return round(sonuc, 3)\n",
+      "hint": "((2 - 3*x) / 5) + ((5 * (3*(x**2) - 4)) / (2*x - 4)) ifadesini hesaplayıp round(sonuc, 3) döndür.",
+      "tests": [
+        {
+          "name": "None kontrolü & x=5",
+          "code": "res = denklem_hesapla(5)\nassert res is not None, 'Fonksiyon None döndürdü'\nassert res == 56.567, f'x=5 için beklenen 56.567, gelen: {res}'"
+        },
+        {
+          "name": "x=1 negatif payda durumu",
+          "code": "res = denklem_hesapla(1)\nassert res == 2.3, f'x=1 için beklenen 2.3, gelen: {res}'"
+        },
+        {
+          "name": "x=0 başlangıç noktası",
+          "code": "res = denklem_hesapla(0)\nassert res == 5.4, f'x=0 için beklenen 5.4, gelen: {res}'"
+        }
+      ]
+    },
+    {
+      "id": "a1_q2_bilesik",
+      "title": "Soru 2: Bileşik Atama & Tip Dönüşümü",
+      "topic": "Bileşik Atama & Casting",
+      "difficulty": "kolay",
+      "points": 10,
+      "prompt": "Parametre `s` üzerine sırasıyla `s *= 2`, `s += 4`, `s /= 5` işlemlerini uygula.\nArdından `(s, str(int(s)) * 2)` şeklinde 2 elemanlı demet (tuple) döndür.",
+      "traps": [
+        "Python'da `/` bölmesi her zaman `float` döndürür.",
+        "`str(2) * 2` metni yan yana iki kez yazar: `'22'`."
+      ],
+      "examples": "bilesik_islem(3) -> (2.0, '22')\nbilesik_islem(8) -> (4.0, '44')",
+      "starter_code": "def bilesik_islem(s):\n    # s *= 2, s += 4, s /= 5 uygula ve (s, str(int(s)) * 2) döndür\n    pass\n",
+      "solution_code": "def bilesik_islem(s):\n    s *= 2\n    s += 4\n    s /= 5\n    return (s, str(int(s)) * 2)\n",
+      "hint": "s *= 2; s += 4; s /= 5 sonrasında int(s) ile ondalığı atıp str(...) * 2 ile tekrarla.",
+      "tests": [
+        {
+          "name": "s=3 testi",
+          "code": "res = bilesik_islem(3)\nassert res == (2.0, '22'), f'Beklenen (2.0, \"22\"), gelen: {res}'"
+        },
+        {
+          "name": "s=8 testi",
+          "code": "res = bilesik_islem(8)\nassert res == (4.0, '44'), f'Beklenen (4.0, \"44\"), gelen: {res}'"
+        }
+      ]
+    },
+    {
+      "id": "a1_q3_kosegen",
+      "title": "Soru 3: İki Nokta Uzaklık & Köşegenden Kare Alanı",
+      "topic": "Geometri Formülleri",
+      "difficulty": "kolay",
+      "points": 10,
+      "prompt": "`(x1, y1)` ve `(x2, y2)` noktaları arasındaki Öklid uzaklığı `d`'yi bir karenin köşegeni kabul et.\nKarenin köşegeninden alanını (`(d / (2**0.5)) ** 2`) hesapla ve `(round(d, 2), round(alan, 2))` demetini döndür.",
+      "traps": [
+        "Ders notlarındaki `*2` yazım hatasına düşme — üs alma `**2` olmalı!",
+        "Karekök için `** 0.5` veya `math.sqrt` kullanabilirsin."
+      ],
+      "examples": "kare_kosegen_alan(0, 0, 3, 4) -> (5.0, 12.5)\nkare_kosegen_alan(1, 2, 4, 6) -> (5.0, 12.5)",
+      "starter_code": "def kare_kosegen_alan(x1, y1, x2, y2):\n    # (round(d, 2), round(alan, 2)) döndür\n    pass\n",
+      "solution_code": "def kare_kosegen_alan(x1, y1, x2, y2):\n    d = (((x2 - x1) ** 2) + ((y2 - y1) ** 2)) ** 0.5\n    alan = (d / (2 ** 0.5)) ** 2\n    return (round(d, 2), round(alan, 2))\n",
+      "hint": "d = ((x2 - x1)**2 + (y2 - y1)**2)**0.5 ve alan = (d / (2**0.5))**2.",
+      "tests": [
+        {
+          "name": "(0,0) - (3,4) üçgeni",
+          "code": "assert kare_kosegen_alan(0, 0, 3, 4) == (5.0, 12.5)"
+        },
+        {
+          "name": "(1,2) - (4,6) kaydırılmış",
+          "code": "assert kare_kosegen_alan(1, 2, 4, 6) == (5.0, 12.5)"
+        },
+        {
+          "name": "(0,0) - (1,1) birim kare",
+          "code": "assert kare_kosegen_alan(0, 0, 1, 1) == (1.41, 1.0)"
+        }
+      ]
+    },
+    {
+      "id": "a1_q4_string",
+      "title": "Soru 4: String strip, Slicing & Tersten Büyütme",
+      "topic": "String İşlemleri",
+      "difficulty": "kolay",
+      "points": 10,
+      "prompt": "1) `metin` başındaki ve sonundaki boşlukları temizle (`strip()`).\n2) Temiz metnin ilk harfini `'S'` ile değiştir (`'S' + temiz[1:]`).\n3) Temiz metni (orijinal ilk harfiyle!) tersten yazıp tamamen BÜYÜK harfe çevir.\n4) `(degismis, ters_buyuk)` demetini döndür.",
+      "traps": [
+        "Python stringleri immutable'dır; `temiz[0] = 'S'` TypeError verir!",
+        "Tersten yazma için `temiz[::-1]` kullan."
+      ],
+      "examples": "string_operasyon('   python   ') -> ('Sython', 'NOHTYP')\nstring_operasyon('  kültür ') -> ('Sültür', 'RÜTLÜK')",
+      "starter_code": "def string_operasyon(metin):\n    # (degismis, ters_buyuk) demetini döndür\n    pass\n",
+      "solution_code": "def string_operasyon(metin):\n    temiz = metin.strip()\n    degismis = 'S' + temiz[1:]\n    ters = temiz[::-1].upper()\n    return (degismis, ters)\n",
+      "hint": "temiz = metin.strip(); degismis = 'S' + temiz[1:]; ters = temiz[::-1].upper()",
+      "tests": [
+        {
+          "name": "python kelimesi",
+          "code": "assert string_operasyon('   python   ') == ('Sython', 'NOHTYP')"
+        },
+        {
+          "name": "Türkçe karakter kültür",
+          "code": "assert string_operasyon('  kültür ') == ('Sültür', 'RÜTLÜK')"
+        }
+      ]
+    },
+    {
+      "id": "a1_q5_tarih",
+      "title": "Soru 5: split('/') ile Tarih Parçalama",
+      "topic": "String split & f-string",
+      "difficulty": "kolay",
+      "points": 10,
+      "prompt": "`'GG/AA/YYYY'` biçimindeki tarih metnini `'/'` karakterinden bölüp gün, ay, yıl değişkenlerine ayır.\n`f'Yıl: {yil} | Ay: {ay} | Gün: {gun}'` biçiminde döndür.",
+      "traps": [
+        "Sıra ve boşluklara birebir uy: `Yıl: ... | Ay: ... | Gün: ...`.",
+        "Başında sıfır olan ayları (`'05'`) int'e çevirirsen `'5'` olur — string olarak bırak."
+      ],
+      "examples": "tarih_bicimle('26/11/2007') -> 'Yıl: 2007 | Ay: 11 | Gün: 26'",
+      "starter_code": "def tarih_bicimle(tarih):\n    # 'Yıl: YYYY | Ay: AA | Gün: GG' döndür\n    pass\n",
+      "solution_code": "def tarih_bicimle(tarih):\n    gun, ay, yil = tarih.split('/')\n    return f'Yıl: {yil} | Ay: {ay} | Gün: {gun}'\n",
+      "hint": "gun, ay, yil = tarih.split('/') sonrası f-string ile formatla.",
+      "tests": [
+        {
+          "name": "26/11/2007 formatı",
+          "code": "assert tarih_bicimle('26/11/2007') == 'Yıl: 2007 | Ay: 11 | Gün: 26'"
+        },
+        {
+          "name": "Sıfırlı gün/ay korunumu",
+          "code": "assert tarih_bicimle('01/05/2026') == 'Yıl: 2026 | Ay: 05 | Gün: 01'"
+        }
+      ]
+    },
+    {
+      "id": "a1_q6_liste",
+      "title": "Soru 6: Liste sort, pop, del & reverse",
+      "topic": "Listeler",
+      "difficulty": "kolay",
+      "points": 10,
+      "prompt": "Gelen `sayilar` listesinin orijinalini bozmadan kopyasını al:\n1) Küçükten büyüğe sırala (`sort()`)\n2) En büyük elemanı çıkar (`pop()`)\n3) En küçük elemanı sil (`del yeni[0]`)\n4) Listeyi ters çevir (`reverse()`) ve döndür.",
+      "traps": [
+        "`yeni = sayilar` referans kopyalar ve orijinal listeyi bozar! `sayilar.copy()` kullan.",
+        "`sort()` ve `reverse()` yerinde (in-place) çalışır, `None` döndürür."
+      ],
+      "examples": "liste_islem([5, 3, 7, 1, 9]) -> [7, 5, 3]",
+      "starter_code": "def liste_islem(sayilar):\n    # Orijinali bozmadan kopya üzerinde sırala, en büyük/küçüğü at, ters çevir\n    pass\n",
+      "solution_code": "def liste_islem(sayilar):\n    yeni = sayilar.copy()\n    yeni.sort()\n    yeni.pop()\n    del yeni[0]\n    yeni.reverse()\n    return yeni\n",
+      "hint": "yeni = sayilar.copy(); yeni.sort(); yeni.pop(); del yeni[0]; yeni.reverse(); return yeni",
+      "tests": [
+        {
+          "name": "Orijinal liste korunumu & çıktı",
+          "code": "orig = [5, 3, 7, 1, 9]\nres = liste_islem(orig)\nassert orig == [5, 3, 7, 1, 9], 'Orijinal listeyi değiştirdin!'\nassert res == [7, 5, 3], f'Beklenen [7, 5, 3], gelen: {res}'"
+        },
+        {
+          "name": "Negatif sayılarla test",
+          "code": "assert liste_islem([10, -2, 4, 0]) == [4, 0]"
+        }
+      ]
+    },
+    {
+      "id": "a1_q7_zar",
+      "title": "Soru 7: random.choices ile Zar Olasılığı",
+      "topic": "random Modülü",
+      "difficulty": "orta",
+      "points": 10,
+      "prompt": "`import random` zaten hazır (veya fonksiyon içinde kullanabilirsin).\nEğer `seed is not None` ise `random.seed(seed)` çağır.\n`range(1, 7)` zarıyla `random.choices(zar, k=n)` kullanarak `n` atış yap.\n`(ortalama, bes_gelme_olasiligi, toplam_atis)` 3'lü demetini döndür.",
+      "traps": [
+        "`seed is not None` kontrolünü unutma (`seed=0` geçerli bir seed olabilir, `if seed:` yazma!).",
+        "`random.sample` benzersiz seçer, zar atışında tekrar mümkün olduğu için `random.choices(..., k=n)` kullan."
+      ],
+      "examples": "zar_simulasyonu(100, seed=42) -> (3.63, 0.21, 100)",
+      "starter_code": "import random\n\ndef zar_simulasyonu(n, seed=None):\n    # (ortalama, bes_gelme_olasiligi, n) demetini döndür\n    pass\n",
+      "solution_code": "import random\n\ndef zar_simulasyonu(n, seed=None):\n    if seed is not None:\n        random.seed(seed)\n    zar = list(range(1, 7))\n    atislar = random.choices(zar, k=n)\n    return (sum(atislar) / len(atislar), atislar.count(5) / len(atislar), len(atislar))\n",
+      "hint": "if seed is not None: random.seed(seed); zar = list(range(1, 7)); atislar = random.choices(zar, k=n)",
+      "tests": [
+        {
+          "name": "seed=42 ile 100 atış",
+          "code": "import random as _r\nres = zar_simulasyonu(100, seed=42)\nassert isinstance(res, tuple) and len(res) == 3\n_r.seed(42)\nexp_rolls = _r.choices(list(range(1, 7)), k=100)\nexp = (sum(exp_rolls)/100, exp_rolls.count(5)/100, 100)\nassert abs(res[0] - exp[0]) < 1e-6 and abs(res[1] - exp[1]) < 1e-6 and res[2] == 100"
+        },
+        {
+          "name": "seed=0 edge case",
+          "code": "res = zar_simulasyonu(50, seed=0)\nassert res[2] == 50"
+        }
+      ]
+    },
+    {
+      "id": "a1_q8_demet",
+      "title": "Soru 8: Demet Dilimleme & Tek Elemanlı Demet",
+      "topic": "Demetler (Tuples)",
+      "difficulty": "orta",
+      "points": 10,
+      "prompt": "`dm` demetinden `sil_idx` indeksindeki elemanı dilimleme (slicing) ile çıkar.\nKalan elemanları büyükten büyüğe değil, **büyükten küçüğe** sıralı bir `tuple` yap.\nSonuç olarak `(sirali_demet, (en_buyuk,))` döndür (ikinci eleman tek elemanlı tuple olmalı).",
+      "traps": [
+        "`sorted(...)` daima `list` döndürür; `tuple(sorted(...))` ile demete çevir.",
+        "Tek elemanlı demette virgül zorunludur: `(maks,)` — `(maks)` sadece sayıdır!"
+      ],
+      "examples": "demet_islem((5, 2, 8, 1, 7), 2) -> ((7, 5, 2, 1), (7,))",
+      "starter_code": "def demet_islem(dm, sil_idx):\n    # (ters_sirali_demet, (en_buyuk,)) döndür\n    pass\n",
+      "solution_code": "def demet_islem(dm, sil_idx):\n    yeni = dm[:sil_idx] + dm[sil_idx + 1:]\n    sirali = tuple(sorted(yeni, reverse=True))\n    tek = (max(yeni),)\n    return (sirali, tek)\n",
+      "hint": "yeni = dm[:sil_idx] + dm[sil_idx+1:]; sirali = tuple(sorted(yeni, reverse=True)); tek = (max(yeni),)",
+      "tests": [
+        {
+          "name": "Çıktı ve tip doğrulaması",
+          "code": "res = demet_islem((5, 2, 8, 1, 7), 2)\nassert isinstance(res, tuple) and len(res) == 2\nassert isinstance(res[0], tuple), 'İlk eleman tuple olmalı!'\nassert isinstance(res[1], tuple) and len(res[1]) == 1, 'İkinci eleman tek elemanlı tuple olmalı!'\nassert res == ((7, 5, 2, 1), (7,))"
+        },
+        {
+          "name": "İlk elemanı silme (idx=0)",
+          "code": "assert demet_islem((9, 3, 4), 0) == ((4, 3), (4,))"
+        }
+      ]
+    },
+    {
+      "id": "a1_q9_sozluk",
+      "title": "Soru 9: Sözlük get() vs setdefault() & pop()",
+      "topic": "Sözlükler (Dict)",
+      "difficulty": "orta",
+      "points": 10,
+      "prompt": "Gelen `sozluk` üzerinde sırasıyla:\n1) `get_sonuc = sozluk.get('sehir', 'Bilinmiyor')` (sözlüğe EKLEMEDEN oku)\n2) `bolum = sozluk.setdefault('bolum', 'MBB')` (yoksa `'MBB'` olarak EKLE)\n3) `eski_yas = sozluk.pop('yas', None)` (varsa silip değerini al)\n4) `(get_sonuc, bolum, eski_yas, sozluk)` döndür.",
+      "traps": [
+        "`.get()` sözlüğü değiştirmez, `.setdefault()` anahtar yoksa sözlüğe yazar.",
+        "`.pop('yas', None)` anahtar yoksa `KeyError` atmak yerine `None` döndürür."
+      ],
+      "examples": "sozluk_islem({'ad': 'Jagwey', 'yas': 18}) -> ('Bilinmiyor', 'MBB', 18, {'ad': 'Jagwey', 'bolum': 'MBB'})",
+      "starter_code": "def sozluk_islem(sozluk):\n    # (get_sonuc, bolum, eski_yas, sozluk) döndür\n    pass\n",
+      "solution_code": "def sozluk_islem(sozluk):\n    get_sonuc = sozluk.get('sehir', 'Bilinmiyor')\n    bolum = sozluk.setdefault('bolum', 'MBB')\n    eski_yas = sozluk.pop('yas', None)\n    return (get_sonuc, bolum, eski_yas, sozluk)\n",
+      "hint": "Üç metodu sırasıyla çağırıp 4'lü demet olarak döndür.",
+      "tests": [
+        {
+          "name": "Temel get/setdefault/pop",
+          "code": "soz = {'ad': 'Jagwey', 'yas': 18}\nres = sozluk_islem(soz)\nassert res is not None and len(res) == 4\ng, b, y, son = res\nassert g == 'Bilinmiyor' and 'sehir' not in son\nassert b == 'MBB' and son.get('bolum') == 'MBB'\nassert y == 18 and 'yas' not in son"
+        },
+        {
+          "name": "Mevcut anahtar korunumu",
+          "code": "soz2 = {'sehir': 'İstanbul', 'bolum': 'CENG'}\ng, b, y, son = sozluk_islem(soz2)\nassert g == 'İstanbul' and b == 'CENG' and y is None"
+        }
+      ]
+    },
+    {
+      "id": "a1_q10_kume",
+      "title": "Soru 10: Küme (Set) İşlemleri",
+      "topic": "Kümeler (Sets)",
+      "difficulty": "kolay",
+      "points": 10,
+      "prompt": "`A = set(liste_a)` ve `B = set(liste_b)` kümelerini oluştur.\nAşağıdaki 5 anahtarlı sözlüğü döndür:\n- `'birlesim'`: A ∪ B\n- `'kesisim'`: A ∩ B\n- `'fark_ba'`: B - A\n- `'ayrik_mi'`: A ile B ayrık mı (`isdisjoint`)\n- `'alt_kume_mi'`: A, B'nin alt kümesi mi (`issubset`)",
+      "traps": [
+        "Dikkat: `'fark_ba'` istendi — yani `A - B` değil `B - A`!",
+        "Boş küme `{}` değildir, `set()`tir."
+      ],
+      "examples": "kume_analizi([1,2,3,3], [2,3,4,5]) -> {'birlesim': {1,2,3,4,5}, 'kesisim': {2,3}, 'fark_ba': {4,5}, 'ayrik_mi': False, 'alt_kume_mi': False}",
+      "starter_code": "def kume_analizi(liste_a, liste_b):\n    # İstenen 5 anahtarlı sözlüğü döndür\n    pass\n",
+      "solution_code": "def kume_analizi(liste_a, liste_b):\n    a = set(liste_a)\n    b = set(liste_b)\n    return {\n        'birlesim': a | b,\n        'kesisim': a & b,\n        'fark_ba': b - a,\n        'ayrik_mi': a.isdisjoint(b),\n        'alt_kume_mi': a.issubset(b),\n    }\n",
+      "hint": "A, B = set(liste_a), set(liste_b); |, &, B.difference(A), isdisjoint, issubset kullan.",
+      "tests": [
+        {
+          "name": "Kesişen iki liste",
+          "code": "res = kume_analizi([1, 2, 3, 3], [2, 3, 4, 5])\nassert res == {'birlesim': {1, 2, 3, 4, 5}, 'kesisim': {2, 3}, 'fark_ba': {4, 5}, 'ayrik_mi': False, 'alt_kume_mi': False}"
+        },
+        {
+          "name": "Alt küme ve ayrık küme kontrolü",
+          "code": "res2 = kume_analizi([2, 3], [1, 2, 3, 4])\nassert res2['alt_kume_mi'] is True and res2['ayrik_mi'] is False\nres3 = kume_analizi([1, 2], [3, 4])\nassert res3['ayrik_mi'] is True"
+        }
+      ]
+    }
+  ]
+}

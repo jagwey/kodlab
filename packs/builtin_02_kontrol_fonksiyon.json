@@ -1,0 +1,263 @@
+{
+  "id": "builtin_02_kontrol_fonksiyon",
+  "title": "Aşama 2: Koşullar, Döngüler & Fonksiyonlar",
+  "description": "Bölüm 14–16: if-elif-else, for/while/break, 2D matrisler, Heron, Fibonacci, divmod, lambda, *args ve **kwargs.",
+  "builtin": true,
+  "order": 2,
+  "exam_minutes": 45,
+  "provider": "builtin",
+  "questions": [
+    {
+      "id": "a2_q1_cember",
+      "title": "Soru 1: İki Çember Arasındaki Konum",
+      "topic": "Koşullar (if-elif-else)",
+      "difficulty": "kolay",
+      "points": 10,
+      "prompt": "Merkezi orijinde, yarıçapları `r1 = 2` (`r1² = 4`) ve `r2 = 5` (`r2² = 25`) olan iki çember için `(x, y)` noktasının konumunu döndür:\n- `4 < d < 25` -> `'arasinda'`\n- `d == 4 or d == 25` -> `'sinirda'`\n- `d > 25` -> `'disarida'`\n- `d < 4` -> `'iceride'`",
+      "traps": [
+        "`d = x**2 + y**2` alırsan karekök hassasiyet hatalarından kurtulursun.",
+        "Sınır durumlarını (`4` ve `25`) tam eşitlikle ayırmayı unutma."
+      ],
+      "examples": "cember_konum(4, 2) -> 'arasinda'\ncember_konum(3, 4) -> 'sinirda'",
+      "starter_code": "def cember_konum(x, y):\n    # 'arasinda', 'sinirda', 'disarida' veya 'iceride' döndür\n    pass\n",
+      "solution_code": "def cember_konum(x, y):\n    d = x ** 2 + y ** 2\n    if 4 < d < 25:\n        return 'arasinda'\n    elif d == 4 or d == 25:\n        return 'sinirda'\n    elif d > 25:\n        return 'disarida'\n    else:\n        return 'iceride'\n",
+      "hint": "d = x**2 + y**2 hesapla ve if / elif / else zinciriyle 4 durumu kontrol et.",
+      "tests": [
+        {
+          "name": "Halka arası & sınır noktaları",
+          "code": "assert cember_konum(4, 2) == 'arasinda'\nassert cember_konum(2, 0) == 'sinirda'\nassert cember_konum(3, 4) == 'sinirda'"
+        },
+        {
+          "name": "İçeride & dışarıda noktaları",
+          "code": "assert cember_konum(5, 2) == 'disarida'\nassert cember_konum(1, 1) == 'iceride'"
+        }
+      ]
+    },
+    {
+      "id": "a2_q2_hazine",
+      "title": "Soru 2: 3x3 Hazine Oyunu (if-elif-else)",
+      "topic": "Koşullar & Sınır Kontrolü",
+      "difficulty": "kolay",
+      "points": 10,
+      "prompt": "3x3 tahtada (`1..3` arası satır ve sütun) hazine `(2, 1)` konumundadır:\n- Satır veya sütun `1..3` dışındaysa -> `'gecersiz'`\n- `satir == 2 and sutun == 1` -> `'kazandin'`\n- Diğer geçerli konumlar -> `'kaybettin'`",
+      "traps": [
+        "Ders notlarında 2 ayrı `if` kullanıldığı için `(4, 1)` hem geçersiz hem kaybettin sayılabiliyordu — mutlaka `if / elif / else` kullan!"
+      ],
+      "examples": "hazine_kontrol(2, 1) -> 'kazandin'\nhazine_kontrol(4, 1) -> 'gecersiz'",
+      "starter_code": "def hazine_kontrol(satir, sutun):\n    # 'gecersiz', 'kazandin' veya 'kaybettin' döndür\n    pass\n",
+      "solution_code": "def hazine_kontrol(satir, sutun):\n    if satir < 1 or satir > 3 or sutun < 1 or sutun > 3:\n        return 'gecersiz'\n    elif satir == 2 and sutun == 1:\n        return 'kazandin'\n    else:\n        return 'kaybettin'\n",
+      "hint": "İlk if ile 1..3 aralığı dışını yakala, sonra elif ile (2, 1)'i kontrol et.",
+      "tests": [
+        {
+          "name": "Kazanma & kaybetme",
+          "code": "assert hazine_kontrol(2, 1) == 'kazandin'\nassert hazine_kontrol(1, 3) == 'kaybettin'"
+        },
+        {
+          "name": "Geçersiz koordinatlar",
+          "code": "assert hazine_kontrol(4, 1) == 'gecersiz'\nassert hazine_kontrol(0, 2) == 'gecersiz'"
+        }
+      ]
+    },
+    {
+      "id": "a2_q3_carpim",
+      "title": "Soru 3: for Döngüsü ile Aralık Çarpımı",
+      "topic": "for Döngüsü",
+      "difficulty": "kolay",
+      "points": 10,
+      "prompt": "`x`'ten `y`'ye kadar (`y` HARİÇ, yani `range(x, y)`) olan tam sayıların çarpımını hesaplayıp döndür.",
+      "traps": [
+        "Çarpmanın etkisiz elemanı `1`'dir (`carpim = 0` başlatma!).",
+        "`range(x, y)` son değeri (`y`) dahil etmez."
+      ],
+      "examples": "aralik_carpim(2, 5) -> 24  (2 * 3 * 4)\naralik_carpim(1, 6) -> 120",
+      "starter_code": "def aralik_carpim(x, y):\n    # range(x, y) içindeki sayıların çarpımını döndür\n    pass\n",
+      "solution_code": "def aralik_carpim(x, y):\n    carpim = 1\n    for i in range(x, y):\n        carpim *= i\n    return carpim\n",
+      "hint": "carpim = 1; for i in range(x, y): carpim *= i; return carpim",
+      "tests": [
+        {
+          "name": "2..5 aralığı",
+          "code": "assert aralik_carpim(2, 5) == 24"
+        },
+        {
+          "name": "1..6 aralığı",
+          "code": "assert aralik_carpim(1, 6) == 120"
+        }
+      ]
+    },
+    {
+      "id": "a2_q4_kare_toplam",
+      "title": "Soru 4: while True + break ile Kareler Toplamı",
+      "topic": "while Döngüsü & break",
+      "difficulty": "orta",
+      "points": 10,
+      "prompt": "`1² + 2² + 3² + ...` toplamı `esik` değerini **geçtiği** (`toplam > esik`) anda döngüyü `break` ile durdur.\n`(eklenen_terim_sayisi, toplam)` demetini döndür.",
+      "traps": [
+        "Ders notlarında yanlışlıkla `breakpoint` yazılmıştı — doğrusu `break`!",
+        "Koşul `>=` değil `>` (eşik değerini geçtiği an)."
+      ],
+      "examples": "kare_toplam_esik(100) -> (7, 140)  (1+4+9+16+25+36+49=140)\nkare_toplam_esik(10) -> (3, 14)",
+      "starter_code": "def kare_toplam_esik(esik):\n    # (sayac, toplam) demetini döndür\n    pass\n",
+      "solution_code": "def kare_toplam_esik(esik):\n    toplam = 0\n    sayac = 0\n    i = 1\n    while True:\n        if toplam > esik:\n            break\n        toplam += i ** 2\n        i += 1\n        sayac += 1\n    return (sayac, toplam)\n",
+      "hint": "toplam = 0, sayac = 0, i = 1 başlat; toplam > esik ise break, değilse toplam += i**2, i += 1, sayac += 1.",
+      "tests": [
+        {
+          "name": "esik=100 testi",
+          "code": "assert kare_toplam_esik(100) == (7, 140)"
+        },
+        {
+          "name": "esik=10 testi",
+          "code": "assert kare_toplam_esik(10) == (3, 14)"
+        }
+      ]
+    },
+    {
+      "id": "a2_q5_matris",
+      "title": "Soru 5: 2D Matris İç İçe Döngü",
+      "topic": "İç İçe Döngüler & Matris",
+      "difficulty": "orta",
+      "points": 10,
+      "prompt": "Verilen 2 boyutlu `A` listesini (kare veya dikdörtgen matris olabilir) satır satır dolaşarak 1-tabanlı indislerle `'A(i,j)=değer'` biçiminde bir string listesi döndür.",
+      "traps": [
+        "Dikdörtgen matrislerde (`[[10, 20, 30]]`) iç döngü `len(A)` değil `len(A[i])` kullanmalı!",
+        "İndisler 0-tabanlıdır, etikette `i+1` ve `j+1` yaz."
+      ],
+      "examples": "matris_etiketle([[1, 2], [3, 4]]) -> ['A(1,1)=1', 'A(1,2)=2', 'A(2,1)=3', 'A(2,2)=4']",
+      "starter_code": "def matris_etiketle(A):\n    # ['A(1,1)=...', ...] listesini döndür\n    pass\n",
+      "solution_code": "def matris_etiketle(A):\n    sonuc = []\n    for i in range(len(A)):\n        for j in range(len(A[i])):\n            sonuc.append(f'A({i + 1},{j + 1})={A[i][j]}')\n    return sonuc\n",
+      "hint": "for i in range(len(A)): for j in range(len(A[i])): sonuc.append(f'A({i+1},{j+1})={A[i][j]}')",
+      "tests": [
+        {
+          "name": "2x2 kare matris",
+          "code": "assert matris_etiketle([[1, 2], [3, 4]]) == ['A(1,1)=1', 'A(1,2)=2', 'A(2,1)=3', 'A(2,2)=4']"
+        },
+        {
+          "name": "1x3 dikdörtgen matris",
+          "code": "assert matris_etiketle([[10, 20, 30]]) == ['A(1,1)=10', 'A(1,2)=20', 'A(1,3)=30']"
+        }
+      ]
+    },
+    {
+      "id": "a2_q6_faktoriyel",
+      "title": "Soru 6: while ile Faktöriyel",
+      "topic": "while Döngüsü",
+      "difficulty": "kolay",
+      "points": 10,
+      "prompt": "`while` döngüsü kullanarak `k!` (faktöriyel) değerini hesapla ve döndür (`0! = 1`, `1! = 1`).",
+      "traps": [
+        "`k == 0` olduğunda döngüye hiç girmeden `1` döndürmelisin."
+      ],
+      "examples": "faktoriyel_while(5) -> 120\nfaktoriyel_while(0) -> 1",
+      "starter_code": "def faktoriyel_while(k):\n    # k! değerini while ile hesaplayıp döndür\n    pass\n",
+      "solution_code": "def faktoriyel_while(k):\n    sonuc = 1\n    while k > 1:\n        sonuc *= k\n        k -= 1\n    return sonuc\n",
+      "hint": "sonuc = 1; while k > 1: sonuc *= k; k -= 1; return sonuc",
+      "tests": [
+        {
+          "name": "5! = 120",
+          "code": "assert faktoriyel_while(5) == 120"
+        },
+        {
+          "name": "0! = 1 ve 1! = 1",
+          "code": "assert faktoriyel_while(0) == 1\nassert faktoriyel_while(1) == 1"
+        }
+      ]
+    },
+    {
+      "id": "a2_q7_fibonacci",
+      "title": "Soru 7: Fibonacci Dizisi (Döngü)",
+      "topic": "Döngüler & Çoklu Atama",
+      "difficulty": "orta",
+      "points": 10,
+      "prompt": "`f(0)=0, f(1)=1, f(2)=1, f(3)=2, f(4)=3, f(5)=5 ...` tanımına göre `n`. Fibonacci sayısını döngü ile hesaplayıp döndür.",
+      "traps": [
+        "`f(0)` değeri `0` olmalıdır.",
+        "Çoklu atama `f0, f1 = f1, f0 + f1` ile geçici değişkene gerek kalmaz."
+      ],
+      "examples": "fibonacci(0) -> 0\nfibonacci(8) -> 21",
+      "starter_code": "def fibonacci(n):\n    # n. Fibonacci sayısını döndür\n    pass\n",
+      "solution_code": "def fibonacci(n):\n    f0, f1 = 0, 1\n    for _ in range(n):\n        f0, f1 = f1, f0 + f1\n    return f0\n",
+      "hint": "f0, f1 = 0, 1 başlat; range(n) boyunca f0, f1 = f1, f0 + f1 güncelle ve f0 döndür.",
+      "tests": [
+        {
+          "name": "f(0)..f(8) tam dizi",
+          "code": "beklenen = [0, 1, 1, 2, 3, 5, 8, 13, 21]\nfor idx, val in enumerate(beklenen):\n    assert fibonacci(idx) == val, f'fibonacci({idx}) için beklenen {val}'"
+        }
+      ]
+    },
+    {
+      "id": "a2_q8_heron_daire",
+      "title": "Soru 8: Heron Üçgen Alanı & Varsayılan Parametreli Daire",
+      "topic": "Fonksiyonlar & math",
+      "difficulty": "orta",
+      "points": 10,
+      "prompt": "1) `heron_alani(a, b, c)`: `u = (a+b+c)/2`, `alan = math.sqrt(u*(u-a)*(u-b)*(u-c))` -> `round(alan, 2)` döndür. Geçersiz üçgende (`a <= 0` veya `b <= 0` veya `c <= 0` veya `u <= a` veya `u <= b` veya `u <= c`) `None` döndür.\n2) `daire_alani(r, pi=math.pi)`: `round(pi * (r ** 2), 2)` döndür.",
+      "traps": [
+        "Geçersiz üçgende `math.sqrt` negatif sayı alırsa `ValueError` verir; önce üçgen eşitsizliğini kontrol edip `None` dön!"
+      ],
+      "examples": "heron_alani(3, 4, 5) -> 6.0\nheron_alani(1, 2, 10) -> None\ndaire_alani(10, pi=3) -> 300.0",
+      "starter_code": "import math\n\ndef heron_alani(a, b, c):\n    # Geçersiz üçgende None, geçerlide round(alan, 2) döndür\n    pass\n\ndef daire_alani(r, pi=math.pi):\n    # round(pi * r * r, 2) döndür\n    pass\n",
+      "solution_code": "import math\n\ndef heron_alani(a, b, c):\n    u = (a + b + c) / 2\n    if a <= 0 or b <= 0 or c <= 0 or u <= a or u <= b or u <= c:\n        return None\n    alan = math.sqrt(u * (u - a) * (u - b) * (u - c))\n    return round(alan, 2)\n\ndef daire_alani(r, pi=math.pi):\n    return round(pi * (r ** 2), 2)\n",
+      "hint": "u = (a+b+c)/2; u<=a or u<=b or u<=c ise return None; aksi halde round(math.sqrt(u*(u-a)*(u-b)*(u-c)), 2).",
+      "tests": [
+        {
+          "name": "Heron geçerli ve geçersiz üçgen",
+          "code": "assert heron_alani(3, 4, 5) == 6.0\nassert heron_alani(1, 2, 10) is None, 'Geçersiz üçgen None döndürmeli'"
+        },
+        {
+          "name": "Daire alanı varsayılan ve özel pi",
+          "code": "import math\nassert daire_alani(10) == round(math.pi * 100, 2)\nassert daire_alani(10, pi=3) == 300.0"
+        }
+      ]
+    },
+    {
+      "id": "a2_q9_divmod_lambda",
+      "title": "Soru 9: Çoklu Return + divmod() ve lambda",
+      "topic": "divmod & lambda",
+      "difficulty": "kolay",
+      "points": 10,
+      "prompt": "1) `dort_islem_divmod(x, y)`: `divmod(x, y)` kullanarak `(x + y, x * y, bolum, kalan)` 4'lü demetini döndür.\n2) `kare_topla`: `None` yerine `lambda a, b: a**2 + b**2` şeklinde tek satırlık lambda fonksiyonu tanımla.",
+      "traps": [
+        "`kare_topla` çağrılabilir (`callable`) bir lambda olmalı."
+      ],
+      "examples": "dort_islem_divmod(17, 5) -> (22, 85, 3, 2)\nkare_topla(3, 4) -> 25",
+      "starter_code": "def dort_islem_divmod(x, y):\n    # (toplam, carpim, bolum, kalan) döndür\n    pass\n\n# None yerine lambda yaz\nkare_topla = None\n",
+      "solution_code": "def dort_islem_divmod(x, y):\n    bolum, kalan = divmod(x, y)\n    return (x + y, x * y, bolum, kalan)\n\nkare_topla = lambda a, b: a ** 2 + b ** 2\n",
+      "hint": "bolum, kalan = divmod(x, y); return x+y, x*y, bolum, kalan | kare_topla = lambda a, b: a**2 + b**2",
+      "tests": [
+        {
+          "name": "dort_islem_divmod testi",
+          "code": "assert dort_islem_divmod(17, 5) == (22, 85, 3, 2)"
+        },
+        {
+          "name": "kare_topla lambda testi",
+          "code": "assert callable(kare_topla), 'kare_topla lambda olmalı'\nassert kare_topla(3, 4) == 25"
+        }
+      ]
+    },
+    {
+      "id": "a2_q10_args_kwargs",
+      "title": "Soru 10: *args ve **kwargs Kullanımı",
+      "topic": "*args & **kwargs",
+      "difficulty": "orta",
+      "points": 10,
+      "prompt": "1) `args_toplam(*args)`: İstenen sayıda pozisyonel argümanın toplamını (`0` argümanda `0`) döndür.\n2) `sepete_ekle(sepet, urun_adi, adet=1, **ozellikler)`: `sepet` listesine `{'ürün_adi': urun_adi, 'adet': adet, 'özellikler': ozellikler}` sözlüğünü ekleyip `sepet`i döndür.",
+      "traps": [
+        "Anahtar isimlerindeki Türkçe karakterlere dikkat: `'ürün_adi'` ve `'özellikler'`!",
+        "`*args` bir `tuple`, `**ozellikler` ise bir `dict`tir."
+      ],
+      "examples": "args_toplam(1, 2, 3, 4) -> 10\nsepete_ekle([], 'Elma', 3, renk='kırmızı', fiyat=15)",
+      "starter_code": "def args_toplam(*args):\n    pass\n\ndef sepete_ekle(sepet, urun_adi, adet=1, **ozellikler):\n    # Sözlüğü sepet.append(...) ile ekleyip sepet'i döndür\n    pass\n",
+      "solution_code": "def args_toplam(*args):\n    return sum(args)\n\ndef sepete_ekle(sepet, urun_adi, adet=1, **ozellikler):\n    sepet.append({'ürün_adi': urun_adi, 'adet': adet, 'özellikler': ozellikler})\n    return sepet\n",
+      "hint": "sum(args) ve sepet.append({'ürün_adi': urun_adi, 'adet': adet, 'özellikler': ozellikler}); return sepet",
+      "tests": [
+        {
+          "name": "args_toplam dolu & boş",
+          "code": "assert args_toplam(1, 2, 3, 4) == 10\nassert args_toplam() == 0"
+        },
+        {
+          "name": "sepete_ekle kwargs",
+          "code": "s = []\nout = sepete_ekle(s, 'Elma', 3, renk='kırmızı', fiyat=15)\nassert out == [{'ürün_adi': 'Elma', 'adet': 3, 'özellikler': {'renk': 'kırmızı', 'fiyat': 15}}]"
+        }
+      ]
+    }
+  ]
+}

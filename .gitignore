@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Virtual environments
+.venv/
+venv/
+
+# User progress & runtime data
+data/progress.json
+data/*.json
+
+# User-generated custom exam packs (keep built-in packs tracked)
+packs/custom_*.json
+!packs/builtin_*.json
+
+# OS, logs & tooling
+.DS_Store
+*.log
+.pytest_cache/
+.vscode/

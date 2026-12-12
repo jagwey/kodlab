@@ -1,0 +1,212 @@
+{
+  "id": "builtin_03_deneme_sinavi",
+  "title": "Aşama 3: Gerçek Python Deneme Sınavı (100p)",
+  "description": "50 dakikalık gerçek sınav simülasyonu — Vize/Final barajı, string parçalama, çekiliş, sözlük/küme, örüntü, global sayaç ve tavşan simülasyonu.",
+  "builtin": true,
+  "order": 3,
+  "exam_minutes": 50,
+  "provider": "builtin",
+  "questions": [
+    {
+      "id": "a3_s1_not",
+      "title": "Sınav 1: Vize / Final & Final Barajı",
+      "topic": "Koşullar & Öncelik",
+      "difficulty": "kolay",
+      "points": 12,
+      "prompt": "`ort = vize * 0.4 + final * 0.6` formülüyle ortalamayı hesapla.\nBARAJ: `final < 50` ise ortalama kaç olursa olsun harf notu `'FF'`!\nDeğilse: `>= 85` `'AA'`, `>= 70` `'BB'`, `>= 55` `'CC'`, aksi `'FF'`.\n`(round(ort, 2), harf)` döndür.",
+      "traps": [
+        "İlk `if final < 50:` kontrolünü en başa koy ki ortalama 67 bile olsa baraj koşulu ezsin!"
+      ],
+      "examples": "sinav_notu_hesapla(100, 45) -> (67.0, 'FF')\nsinav_notu_hesapla(60, 80) -> (72.0, 'BB')",
+      "starter_code": "def sinav_notu_hesapla(vize, final):\n    # (round(ort, 2), harf) döndür\n    pass\n",
+      "solution_code": "def sinav_notu_hesapla(vize, final):\n    ort = round(vize * 0.4 + final * 0.6, 2)\n    if final < 50:\n        harf = 'FF'\n    elif ort >= 85:\n        harf = 'AA'\n    elif ort >= 70:\n        harf = 'BB'\n    elif ort >= 55:\n        harf = 'CC'\n    else:\n        harf = 'FF'\n    return (ort, harf)\n",
+      "hint": "ort = round(vize*0.4 + final*0.6, 2); ilk if final < 50: harf = 'FF'",
+      "tests": [
+        {
+          "name": "AA ve Final barajı FF",
+          "code": "assert sinav_notu_hesapla(90, 90) == (90.0, 'AA')\nassert sinav_notu_hesapla(100, 45) == (67.0, 'FF'), 'Final < 50 barajı uygulanmadı!'"
+        },
+        {
+          "name": "BB ve CC sınırları",
+          "code": "assert sinav_notu_hesapla(60, 80) == (72.0, 'BB')\nassert sinav_notu_hesapla(50, 60) == (56.0, 'CC')"
+        }
+      ]
+    },
+    {
+      "id": "a3_s2_kayit",
+      "title": "Sınav 2: Öğrenci Kodu Parçalama & Slicing",
+      "topic": "String & Sözlük",
+      "difficulty": "kolay",
+      "points": 12,
+      "prompt": "`'  2026-mbb-jaGwey  '` biçimindeki bir kayıt dizgesinin baş/son boşluklarını temizle, `'-'` ile parçala.\nŞu 4 anahtarlı sözlüğü döndür:\n- `'yil'`: tam sayı (`int`)\n- `'bolum'`: tamamen BÜYÜK harf\n- `'ad'`: İlk harf büyük, geri kalanı küçük (`'Jagwey'`)\n- `'ters'`: kullanıcı adının tamamen küçük harfle tersten yazılışı (`'yewgaj'`)",
+      "traps": [
+        "`'yil'` değeri string değil `int` olmalı!"
+      ],
+      "examples": "kayit_coz('  2026-mbb-jaGwey  ') -> {'yil': 2026, 'bolum': 'MBB', 'ad': 'Jagwey', 'ters': 'yewgaj'}",
+      "starter_code": "def kayit_coz(kayit_str):\n    # {'yil': ..., 'bolum': ..., 'ad': ..., 'ters': ...} döndür\n    pass\n",
+      "solution_code": "def kayit_coz(kayit_str):\n    yil, bolum, kullanici = kayit_str.strip().split('-')\n    ad = kullanici[0].upper() + kullanici[1:].lower()\n    ters = kullanici.lower()[::-1]\n    return {'yil': int(yil), 'bolum': bolum.upper(), 'ad': ad, 'ters': ters}\n",
+      "hint": "yil, bolum, kullanici = kayit_str.strip().split('-'); ad = kullanici[0].upper() + kullanici[1:].lower()",
+      "tests": [
+        {
+          "name": "Standart kayıt çözümü",
+          "code": "assert kayit_coz('  2026-mbb-jaGwey  ') == {'yil': 2026, 'bolum': 'MBB', 'ad': 'Jagwey', 'ters': 'yewgaj'}"
+        },
+        {
+          "name": "Farklı öğrenci adı",
+          "code": "assert kayit_coz('2025-bm-aLi') == {'yil': 2025, 'bolum': 'BM', 'ad': 'Ali', 'ters': 'ila'}"
+        }
+      ]
+    },
+    {
+      "id": "a3_s3_cekilis",
+      "title": "Sınav 3: Benzersiz Çekiliş (random.sample + tuple)",
+      "topic": "random.sample & Tuple",
+      "difficulty": "orta",
+      "points": 12,
+      "prompt": "`1` ile `ust_sinir` (**dahil!**) arasından tekrar etmeyen `adet` adet sayı seç.\n`seed is not None` ise `random.seed(seed)` ayarla.\nSeçilenleri küçükten büyüğe sıralı bir `tuple` yapıp `(sirali_demet, en_kucuk, en_buyuk, round(ort, 2))` döndür.",
+      "traps": [
+        "`range(1, ust_sinir + 1)` — `+ 1` eklemezsen `ust_sinir` dahil olmaz!",
+        "Tekrarsız seçim için `random.sample` kullan, sonucu `tuple(sorted(...))` ile demete çevir."
+      ],
+      "examples": "cekilis_yap(25, 5, seed=7) -> ((5, 6, 11, 13, 24), 5, 24, 11.8)",
+      "starter_code": "import random\n\ndef cekilis_yap(ust_sinir, adet, seed=None):\n    # (sirali_demet, en_kucuk, en_buyuk, round(ort, 2)) döndür\n    pass\n",
+      "solution_code": "import random\n\ndef cekilis_yap(ust_sinir, adet, seed=None):\n    if seed is not None:\n        random.seed(seed)\n    sec = sorted(random.sample(range(1, ust_sinir + 1), adet))\n    demet = tuple(sec)\n    return (demet, demet[0], demet[-1], round(sum(demet) / len(demet), 2))\n",
+      "hint": "random.sample(range(1, ust_sinir + 1), adet) ve tuple(sorted(...)) kullan.",
+      "tests": [
+        {
+          "name": "seed=7 ile 25'ten 5 çekiliş",
+          "code": "import random as _r\nres = cekilis_yap(25, 5, seed=7)\nassert isinstance(res, tuple) and len(res) == 4\nassert isinstance(res[0], tuple), 'Sıralı sonuç tuple olmalı!'\nassert len(set(res[0])) == 5, 'Sayılar benzersiz olmalı!'\n_r.seed(7)\nsec = sorted(_r.sample(range(1, 26), 5))\nassert res == (tuple(sec), sec[0], sec[-1], round(sum(sec)/5, 2))"
+        }
+      ]
+    },
+    {
+      "id": "a3_s4_personel",
+      "title": "Sınav 4: İç İçe Sözlük & Küme Kesişimi/Farkı",
+      "topic": "Sözlük & Küme",
+      "difficulty": "orta",
+      "points": 12,
+      "prompt": "`personeller` sözlüğündeki `hedef_dept` listesine `yeni_kisi`yi ekle (`hedef_dept` sözlükte yoksa oluştur!).\nArdından `(Yazilim & Tasarim kesişimi, Yazilim - Tasarim farkı)` küme demetini döndür.",
+      "traps": [
+        "`hedef_dept` sözlükte olmayabilir: `personeller.setdefault(hedef_dept, []).append(yeni_kisi)` kullan!"
+      ],
+      "examples": "personel_analiz({'Yazilim':['Ali','Can'], 'Tasarim':['Can']}, 'Yazilim', 'Deniz') -> ({'Can'}, {'Ali', 'Deniz'})",
+      "starter_code": "def personel_analiz(personeller, hedef_dept, yeni_kisi):\n    # (kesisim_kumesi, yazilim_fark_tasarim) döndür\n    pass\n",
+      "solution_code": "def personel_analiz(personeller, hedef_dept, yeni_kisi):\n    personeller.setdefault(hedef_dept, []).append(yeni_kisi)\n    yazilim = set(personeller.get('Yazilim', []))\n    tasarim = set(personeller.get('Tasarim', []))\n    return (yazilim & tasarim, yazilim - tasarim)\n",
+      "hint": "personeller.setdefault(hedef_dept, []).append(yeni_kisi) sonra set(...) ile & ve - uygula.",
+      "tests": [
+        {
+          "name": "Mevcut departmana ekleme & küme analizi",
+          "code": "p = {'Yazilim': ['Ali', 'Ayse', 'Can'], 'Tasarim': ['Can', 'Ece', 'Ali']}\nres = personel_analiz(p, 'Yazilim', 'Deniz')\nassert 'Deniz' in p['Yazilim']\nassert res == ({'Ali', 'Can'}, {'Ayse', 'Deniz'})"
+        },
+        {
+          "name": "Olmayan departman oluşturma (setdefault)",
+          "code": "p2 = {'Yazilim': ['Ali'], 'Tasarim': ['Veli']}\npersonel_analiz(p2, 'IK', 'Selin')\nassert p2.get('IK') == ['Selin']"
+        }
+      ]
+    },
+    {
+      "id": "a3_s5_cember_sinif",
+      "title": "Sınav 5: Çember Sınıflandırma (for + if-elif)",
+      "topic": "Döngü & Geometri",
+      "difficulty": "orta",
+      "points": 14,
+      "prompt": "Verilen `[(x, y), ...]` noktalar listesini, merkezi orijin ve yarıçapı `r` olan çembere göre sınıflandır.\n`{'ic': ..., 'uzerinde': ..., 'dis': ...}` sözlüğünü döndür.",
+      "traps": [
+        "Anahtar adları tam olarak `'ic'`, `'uzerinde'`, `'dis'` olmalı (Türkçe karakter yok).",
+        "`d2 = x**2 + y**2` ile `r2 = r**2` karşılaştırması karekök yuvarlama hatalarını önler."
+      ],
+      "examples": "noktalari_siniflandir([(1,1), (3,4), (5,0), (6,2), (0,0)], 5) -> {'ic': 2, 'uzerinde': 2, 'dis': 1}",
+      "starter_code": "def noktalari_siniflandir(noktalar, r):\n    # {'ic': ..., 'uzerinde': ..., 'dis': ...} döndür\n    pass\n",
+      "solution_code": "def noktalari_siniflandir(noktalar, r):\n    sonuc = {'ic': 0, 'uzerinde': 0, 'dis': 0}\n    r2 = r ** 2\n    for x, y in noktalar:\n        d2 = x ** 2 + y ** 2\n        if d2 < r2:\n            sonuc['ic'] += 1\n        elif d2 == r2:\n            sonuc['uzerinde'] += 1\n        else:\n            sonuc['dis'] += 1\n    return sonuc\n",
+      "hint": "r2 = r**2; for x, y in noktalar: d2 = x**2 + y**2 ile sayaçları artır.",
+      "tests": [
+        {
+          "name": "5 noktalı karma liste",
+          "code": "assert noktalari_siniflandir([(1, 1), (3, 4), (5, 0), (6, 2), (0, 0)], 5) == {'ic': 2, 'uzerinde': 2, 'dis': 1}"
+        },
+        {
+          "name": "Boş liste durumu",
+          "code": "assert noktalari_siniflandir([], 3) == {'ic': 0, 'uzerinde': 0, 'dis': 0}"
+        }
+      ]
+    },
+    {
+      "id": "a3_s6_oruntu",
+      "title": "Sınav 6: Örüntü Üretimi",
+      "topic": "Döngüler & String",
+      "difficulty": "orta",
+      "points": 12,
+      "prompt": "`i = 1` den `k + 1` e kadar (dahil!) her satırda `k` adet `(k * i)` sayısının tek boşlukla ayrıldığı metinlerden oluşan listeyi döndür.",
+      "traps": [
+        "Satır sonlarında fazladan boşluk OLMAMALI (`' '.join(...)` veya `.strip()`).",
+        "Satır sayısı `k` değil `k + 1` adettir!"
+      ],
+      "examples": "oruntu_uret(3) -> ['3 3 3', '6 6 6', '9 9 9', '12 12 12']\noruntu_uret(2) -> ['2 2', '4 4', '6 6']",
+      "starter_code": "def oruntu_uret(k):\n    # Satırlar listesini döndür\n    pass\n",
+      "solution_code": "def oruntu_uret(k):\n    return [' '.join([str(k * i)] * k) for i in range(1, k + 2)]\n",
+      "hint": "for i in range(1, k + 2): ' '.join([str(k * i)] * k)",
+      "tests": [
+        {
+          "name": "k=3 örüntüsü",
+          "code": "assert oruntu_uret(3) == ['3 3 3', '6 6 6', '9 9 9', '12 12 12']"
+        },
+        {
+          "name": "k=2 ve k=1 örüntüsü",
+          "code": "assert oruntu_uret(2) == ['2 2', '4 4', '6 6']\nassert oruntu_uret(1) == ['1', '2']"
+        }
+      ]
+    },
+    {
+      "id": "a3_s7_istatistik",
+      "title": "Sınav 7: *args, **kwargs, divmod() & global Sayaç",
+      "topic": "*args, **kwargs & global",
+      "difficulty": "zor",
+      "points": 14,
+      "prompt": "Modül düzeyindeki `islem_sayaci = 0` değişkeni her çağrıda (argüman boş olsa bile!) 1 artmalı.\n- `sayilar` boşsa `None` döndür.\n- Doluysa: `toplam = sum(sayilar)`, `tam_ort, kalan = divmod(toplam, len(sayilar))`.\n- `ayarlar.get('yuvarla', False)` `True` ise gerçek ortalamayı 1 basamağa, aksi hâlde 3 basamağa yuvarla.\n- `(toplam, tam_ort, kalan, gercek_ort)` döndür.",
+      "traps": [
+        "Fonksiyonun ilk satırında `global islem_sayaci` kullanmazsan `UnboundLocalError` alırsın!",
+        "Boş çağrıda bile sayaç artmalı — sayacı artırdıktan sonra `if not sayilar: return None` yap."
+      ],
+      "examples": "istatistik_raporu(10, 20, 31) -> (61, 20, 1, 20.333)\nistatistik_raporu(10, 20, 31, yuvarla=True) -> (61, 20, 1, 20.3)",
+      "starter_code": "islem_sayaci = 0\n\ndef istatistik_raporu(*sayilar, **ayarlar):\n    # global islem_sayaci kullan; boşta None, doluda 4'lü demet döndür\n    pass\n",
+      "solution_code": "islem_sayaci = 0\n\ndef istatistik_raporu(*sayilar, **ayarlar):\n    global islem_sayaci\n    islem_sayaci += 1\n    if not sayilar:\n        return None\n    toplam = sum(sayilar)\n    adet = len(sayilar)\n    tam_ort, kalan = divmod(toplam, adet)\n    basamak = 1 if ayarlar.get('yuvarla', False) else 3\n    gercek_ort = round(toplam / adet, basamak)\n    return (toplam, tam_ort, kalan, gercek_ort)\n",
+      "hint": "global islem_sayaci; islem_sayaci += 1; if not sayilar: return None; divmod(toplam, adet)",
+      "tests": [
+        {
+          "name": "Boş çağrı + global sayaç",
+          "code": "islem_sayaci = 0\nassert istatistik_raporu() is None\nassert islem_sayaci == 1, 'Boş çağrıda da sayaç 1 artmalı!'"
+        },
+        {
+          "name": "yuvarla=False ve True + sayaç birikimi",
+          "code": "islem_sayaci = 0\nassert istatistik_raporu() is None\nr1 = istatistik_raporu(10, 20, 31)\nassert r1 == (61, 20, 1, 20.333)\nr2 = istatistik_raporu(10, 20, 31, yuvarla=True)\nassert r2 == (61, 20, 1, 20.3)\nassert islem_sayaci == 3"
+        }
+      ]
+    },
+    {
+      "id": "a3_s8_tavsan",
+      "title": "Sınav 8: Tavşan Popülasyon Simülasyonu",
+      "topic": "Döngü & Simülasyon",
+      "difficulty": "orta",
+      "points": 12,
+      "prompt": "0. ayda `disi = 1`, `erkek = 1` ile başla. `0..n` (**n dahil!**) her ay için:\nEğer `ay >= 2` ise o anki her dişi 1 dişi + 1 erkek yavru doğurur (`yeni = disi; disi += yeni; erkek += yeni`).\nHer ay `(ay, disi, erkek)` demetini `kayitlar` listesine ekle.\nSonuç olarak `(kayitlar, {'dişi': disi, 'erkek': erkek})` döndür.",
+      "traps": [
+        "`range(n + 1)` kullan (`n` ayı dahil!).",
+        "Sözlük anahtarı Türkçe `'dişi'` (noktalı `i` ile `'dişi'`)."
+      ],
+      "examples": "tavsan_simulasyonu(3) -> ([(0, 1, 1), (1, 1, 1), (2, 2, 2), (3, 4, 4)], {'dişi': 4, 'erkek': 4})",
+      "starter_code": "def tavsan_simulasyonu(n):\n    # (kayitlar, {'dişi': disi, 'erkek': erkek}) döndür\n    pass\n",
+      "solution_code": "def tavsan_simulasyonu(n):\n    disi, erkek = 1, 1\n    kayitlar = []\n    for ay in range(n + 1):\n        if ay >= 2:\n            yeni = disi\n            disi += yeni\n            erkek += yeni\n        kayitlar.append((ay, disi, erkek))\n    return (kayitlar, {'dişi': disi, 'erkek': erkek})\n",
+      "hint": "disi, erkek = 1, 1; for ay in range(n + 1): if ay >= 2: yeni = disi; disi += yeni; erkek += yeni; kayitlar.append((ay, disi, erkek))",
+      "tests": [
+        {
+          "name": "n=3 popülasyon artışı",
+          "code": "assert tavsan_simulasyonu(3) == ([(0, 1, 1), (1, 1, 1), (2, 2, 2), (3, 4, 4)], {'dişi': 4, 'erkek': 4})"
+        },
+        {
+          "name": "n=0 başlangıç ayı",
+          "code": "assert tavsan_simulasyonu(0) == ([(0, 1, 1)], {'dişi': 1, 'erkek': 1})"
+        }
+      ]
+    }
+  ]
+}

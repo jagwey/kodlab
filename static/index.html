@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#09060a">
+  <title>KodLab · Red Moon IDE</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cmask id='m'%3E%3Crect width='32' height='32' fill='%23fff'/%3E%3Ccircle cx='21' cy='11' r='10' fill='%23000'/%3E%3C/mask%3E%3Ccircle cx='16' cy='16' r='13' fill='%23ff2a54' mask='url(%23m)'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <!-- ============ SVG icon sprite (inline, offline) ============ -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24"><path d="M9 3h6M10 3v6.2L4.6 18.4A1.7 1.7 0 0 0 6.1 21h11.8a1.7 1.7 0 0 0 1.5-2.6L14 9.2V3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.2 15h9.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4.5h4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 4.5v15" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M4.5 15v3.5a1.5 1.5 0 0 0 1.5 1.5h12a1.5 1.5 0 0 0 1.5-1.5V15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="currentColor"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M4.5 5.5A2 2 0 0 1 6.5 3.5H19.5v14H6.5a2 2 0 0 0-2 2zM4.5 19.5a2 2 0 0 0 2 2h13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 8h6.5M9 11.5h4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3.5V8M15 3.5V8M6.5 8h11v3a5.5 5.5 0 0 1-11 0zM12 16.5v4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4v4.5H15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 9.5l3 2.5-3 2.5M12.5 15H17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 17.5h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1 2V16h5.2v-.2c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M11.2 11.8L20 3M16.5 6.5l2.5 2.5M14.5 8.5l2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.5 8.5V5.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.5 21V4M5.5 4.5h11l-2 4 2 4h-11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M13.5 3.5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9zM13.5 3.5V9H19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l9 16H3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 10v4.5M12 17.2v.3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.5l9 4.5-9 4.5-9-4.5zM3 12l9 4.5 9-4.5M3 16l9 4.5 9-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4.5 5.5h15v10h-8l-4.5 4v-4H4.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.5 9.5h7M8.5 12.5h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-bug" viewBox="0 0 24 24"><rect x="7.5" y="8" width="9" height="12" rx="4.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.5 8a2.5 2.5 0 0 1 5 0M4 13h3.5M16.5 13H20M5 8.5l2.8 2M19 8.5l-2.8 2M5 18.5l2.8-2M19 18.5l-2.8-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7.5 4h9v5a4.5 4.5 0 0 1-9 0zM7.5 6H4.5a3 3 0 0 0 3 4M16.5 6h3a3 3 0 0 1-3 4M12 13.5V17M8.5 20.5h7M9.5 17h5v3.5h-5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  </svg>
+
+  <div id="app" class="app">
+    <!-- ======================= TOP BAR ======================= -->
+    <header class="topbar">
+      <button id="mobileMenuBtn" class="icon-btn mobile-only" type="button" aria-label="Soru listesini aç" title="Sorular">
+        <svg class="icon"><use href="#i-menu"/></svg>
+      </button>
+
+      <div class="brand" title="KodLab · Red Moon IDE">
+        <svg class="brand-moon" viewBox="0 0 40 40" aria-hidden="true">
+          <defs>
+            <radialGradient id="moonFill" cx="38%" cy="34%" r="72%">
+              <stop offset="0" stop-color="#ff8aa0"/>
+              <stop offset=".5" stop-color="#ff2a54"/>
+              <stop offset="1" stop-color="#7a0b28"/>
+            </radialGradient>
+            <radialGradient id="moonHalo" cx="50%" cy="50%" r="50%">
+              <stop offset=".55" stop-color="#ff2a54" stop-opacity=".35"/>
+              <stop offset="1" stop-color="#ff2a54" stop-opacity="0"/>
+            </radialGradient>
+            <mask id="moonCut">
+              <rect width="40" height="40" fill="#fff"/>
+              <circle cx="26.5" cy="14" r="12.5" fill="#000"/>
+            </mask>
+          </defs>
+          <circle cx="20" cy="20" r="19.5" fill="url(#moonHalo)"/>
+          <g mask="url(#moonCut)">
+            <circle cx="20" cy="20" r="14.5" fill="url(#moonFill)"/>
+            <circle cx="12.5" cy="24" r="2.1" fill="#9c0f33" opacity=".55"/>
+            <circle cx="17.5" cy="30" r="1.4" fill="#9c0f33" opacity=".5"/>
+            <circle cx="10.5" cy="17" r="1.1" fill="#ffd0d9" opacity=".35"/>
+          </g>
+        </svg>
+        <div class="brand-text">
+          <span class="brand-name">Kod<b>Lab</b></span>
+          <span class="brand-sub">Red Moon <span id="appVersion"></span></span>
+        </div>
+      </div>
+
+      <div class="pack-picker">
+        <svg class="icon dim"><use href="#i-layers"/></svg>
+        <select id="packSelect" aria-label="Soru paketi seç"></select>
+        <button id="packDeleteBtn" class="icon-btn danger-hover" type="button" title="Bu özel paketi sil" aria-label="Paketi sil" hidden>
+          <svg class="icon"><use href="#i-trash"/></svg>
+        </button>
+      </div>
+
+      <div id="globalProgress" class="pill progress-pill" title="Tüm paketlerdeki ilerleme">
+        <span class="progress-ring"><span id="globalBar" class="progress-fill"></span></span>
+        <span id="globalSolved" class="mono">0/0</span>
+        <span class="sep">·</span>
+        <span id="globalPoints" class="mono">0p</span>
+      </div>
+
+      <div class="topbar-spacer"></div>
+
+      <div class="exam-group" id="examGroup">
+        <button id="examToggle" class="switch" type="button" role="switch" aria-checked="false" title="Sınav Modu: süreli deneme, ipucu ve çözümler kilitli">
+          <span class="switch-track"><span class="switch-thumb"></span></span>
+          <span class="lbl">Sınav Modu</span>
+        </button>
+        <span id="examTimer" class="exam-timer mono" hidden>
+          <svg class="icon"><use href="#i-clock"/></svg><span id="examTimerText">00:00</span>
+        </span>
+        <button id="examFinishBtn" class="btn btn-sm btn-outline-danger" type="button" hidden>
+          <svg class="icon"><use href="#i-flag"/></svg><span>Sınavı Bitir</span>
+        </button>
+      </div>
+
+      <button id="providersPill" class="pill ai-pill" type="button" title="AI CLI bağlantıları">
+        <span id="providersDot" class="status-dot"></span>
+        <span class="lbl">AI Bağlantıları</span>
+        <span id="providersLabel" class="ai-pill-provider mono">…</span>
+      </button>
+
+      <button id="cheatsheetBtn" class="btn btn-ghost" type="button" title="Hızlı Özet (Python kopya kâğıdı)">
+        <svg class="icon"><use href="#i-book"/></svg><span class="lbl">Hızlı Özet</span>
+      </button>
+
+      <button id="generateBtn" class="btn btn-primary" type="button" title="Ders notundan AI ile yeni sınav paketi üret">
+        <svg class="icon"><use href="#i-plus"/></svg><span class="lbl">Notundan Test Üret</span>
+      </button>
+    </header>
+
+    <!-- ======================= BODY ======================= -->
+    <div class="body">
+      <!-- -------- Sidebar -------- -->
+      <aside id="sidebar" class="sidebar" aria-label="Soru listesi">
+        <div class="sidebar-head">
+          <div class="sidebar-title">
+            <span>Sorular</span>
+            <span id="sidebarCount" class="count-chip mono">0</span>
+          </div>
+          <button id="sidebarToggle" class="icon-btn" type="button" title="Kenar çubuğunu daralt/genişlet" aria-label="Kenar çubuğunu daralt">
+            <svg class="icon"><use href="#i-sidebar"/></svg>
+          </button>
+        </div>
+        <div class="chips" role="tablist" aria-label="Soru filtresi">
+          <button class="chip active" type="button" data-filter="all" role="tab" aria-selected="true">Tümü</button>
+          <button class="chip" type="button" data-filter="unsolved" role="tab" aria-selected="false">Çözülmedi</button>
+          <button class="chip" type="button" data-filter="solved" role="tab" aria-selected="false">Çözüldü</button>
+        </div>
+        <ul id="questionList" class="question-list"></ul>
+        <div class="sidebar-foot">
+          <div class="nav-btns">
+            <button id="prevBtn" class="btn btn-sm btn-ghost" type="button" title="Önceki soru (Alt+↑)">
+              <svg class="icon"><use href="#i-left"/></svg><span class="lbl">Önceki</span>
+            </button>
+            <button id="nextBtn" class="btn btn-sm btn-ghost" type="button" title="Sonraki soru (Alt+↓)">
+              <span class="lbl">Sonraki</span><svg class="icon"><use href="#i-right"/></svg>
+            </button>
+          </div>
+          <button id="resetPackProgressBtn" class="link-btn" type="button" title="Bu paketteki tüm ilerlemeyi sıfırla">
+            <svg class="icon"><use href="#i-reset"/></svg><span class="lbl">Paket ilerlemesini sıfırla</span>
+          </button>
+        </div>
+      </aside>
+      <div id="sidebarScrim" class="scrim" hidden></div>
+
+      <!-- -------- Workspace -------- -->
+      <main id="workspace" class="workspace">
+        <!-- Problem pane -->
+        <section id="problemPane" class="problem-pane" aria-label="Soru">
+          <div id="problemEmpty" class="empty-state">
+            <svg class="empty-moon" viewBox="0 0 40 40" aria-hidden="true"><use href="#i-layers"/></svg>
+            <p>Paketler yükleniyor…</p>
+          </div>
+          <article id="problemContent" class="problem-content" hidden>
+            <header class="problem-head">
+              <div id="problemBadges" class="badges"></div>
+              <h1 id="problemTitle" class="problem-title"></h1>
+            </header>
+
+            <div id="problemPrompt" class="md prompt"></div>
+
+            <section id="trapsBox" class="callout callout-traps">
+              <h3><svg class="icon"><use href="#i-alert"/></svg>Sınav Tuzakları</h3>
+              <ul id="trapsList"></ul>
+            </section>
+
+            <section id="examplesBox" class="card examples-card">
+              <h3><svg class="icon"><use href="#i-terminal"/></svg>Örnekler</h3>
+              <pre id="examplesCode" class="code-block mono"></pre>
+            </section>
+
+            <section id="examLockNotice" class="callout callout-lock" hidden>
+              <h3><svg class="icon"><use href="#i-lock"/></svg>Sınav Modu açık</h3>
+              <p>İpucu, referans çözüm ve AI Koç sınav bitene kadar kapalı. Kendi bildiğinle çöz.</p>
+            </section>
+
+            <div id="studyAids" class="study-aids">
+              <details id="hintAccordion" class="accordion accordion-hint">
+                <summary><svg class="icon"><use href="#i-bulb"/></svg><span>İpucu</span><svg class="icon chev"><use href="#i-right"/></svg></summary>
+                <div id="hintBody" class="accordion-body md"></div>
+              </details>
+              <details id="solutionAccordion" class="accordion accordion-solution">
+                <summary><svg class="icon"><use href="#i-key"/></svg><span>Referans Çözüm</span><svg class="icon chev"><use href="#i-right"/></svg></summary>
+                <div class="accordion-body">
+                  <p class="muted small">Önce kendin dene. Bakarsan aynısını yazmak yerine farkı anlamaya çalış.</p>
+                  <div class="code-wrap">
+                    <pre id="solutionCode" class="code-block mono"></pre>
+                    <button id="copySolutionBtn" class="icon-btn code-copy" type="button" title="Kopyala" aria-label="Çözümü kopyala"><svg class="icon"><use href="#i-copy"/></svg></button>
+                  </div>
+                </div>
+              </details>
+            </div>
+
+            <section id="coachBox" class="coach">
+              <div class="coach-head">
+                <h3><svg class="icon"><use href="#i-spark"/></svg>AI Koç</h3>
+                <button id="coachProvider" class="tag tag-violet mono" type="button" title="AI sağlayıcısını değiştir">Otomatik</button>
+              </div>
+              <div class="coach-actions">
+                <button class="btn btn-sm btn-coach" type="button" data-coach-mode="hint"><svg class="icon"><use href="#i-bulb"/></svg>İpucu Al</button>
+                <button class="btn btn-sm btn-coach" type="button" data-coach-mode="explain_error"><svg class="icon"><use href="#i-bug"/></svg>Hatamı Açıkla</button>
+                <button class="btn btn-sm btn-coach" type="button" data-coach-mode="review"><svg class="icon"><use href="#i-eye"/></svg>Kodumu Yorumla</button>
+              </div>
+              <div id="coachOutput" class="coach-output" hidden>
+                <div class="coach-output-head">
+                  <span id="coachMeta" class="muted small mono"></span>
+                  <button id="coachClose" class="icon-btn" type="button" aria-label="Koç yanıtını kapat"><svg class="icon"><use href="#i-close"/></svg></button>
+                </div>
+                <div id="coachBody" class="md"></div>
+              </div>
+            </section>
+          </article>
+        </section>
+
+        <div id="splitX" class="splitter splitter-x" role="separator" aria-orientation="vertical" aria-label="Soru ve editör genişliğini ayarla" tabindex="0"></div>
+
+        <!-- IDE column -->
+        <section id="ideColumn" class="ide-column" aria-label="Kod editörü ve konsol">
+          <div id="editorPanel" class="editor-panel">
+            <div class="editor-bar">
+              <span id="fileBadge" class="file-badge mono"><svg class="icon"><use href="#i-file"/></svg><span id="fileBadgeText">main.py</span></span>
+              <span id="saveStatus" class="save-status" data-state="idle"><span class="save-dot"></span><span id="saveStatusText">Hazır</span></span>
+              <span class="bar-spacer"></span>
+              <button id="resetCodeBtn" class="btn btn-sm btn-ghost" type="button" title="Kodu başlangıç şablonuna döndür">
+                <svg class="icon"><use href="#i-reset"/></svg><span class="lbl">Sıfırla</span>
+              </button>
+              <button id="runScratchBtn" class="btn btn-sm btn-secondary" type="button" title="Serbest çalıştır (Shift+Enter)">
+                <svg class="icon"><use href="#i-play"/></svg><span class="lbl">Çalıştır</span><kbd>⇧↵</kbd>
+              </button>
+              <button id="runTestsBtn" class="btn btn-sm btn-primary" type="button" title="Testleri çalıştır (Ctrl+Enter)">
+                <svg class="icon"><use href="#i-flask"/></svg><span class="lbl">Test Et</span><kbd>Ctrl↵</kbd>
+              </button>
+            </div>
+            <div id="editor" class="editor">
+              <div id="gutter" class="gutter mono" aria-hidden="true"><div id="gutterLines" class="gutter-lines"></div></div>
+              <div class="code-area">
+                <pre id="highlight" class="code-layer code-highlight" aria-hidden="true"><code id="highlightCode"></code></pre>
+                <textarea id="codeInput" class="code-layer code-input" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" aria-label="Python kod editörü"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <div id="splitY" class="splitter splitter-y" role="separator" aria-orientation="horizontal" aria-label="Editör ve konsol yüksekliğini ayarla" tabindex="0"></div>
+
+          <div id="consolePanel" class="console-panel">
+            <div class="console-tabs" role="tablist">
+              <button id="tabTests" class="console-tab active" type="button" role="tab" aria-selected="true" data-tab="tests">
+                <svg class="icon"><use href="#i-flask"/></svg>Test Sonuçları<span id="testsTabBadge" class="tab-badge" hidden></span>
+              </button>
+              <button id="tabScratch" class="console-tab" type="button" role="tab" aria-selected="false" data-tab="scratch">
+                <svg class="icon"><use href="#i-terminal"/></svg>Serbest Konsol
+              </button>
+              <span class="bar-spacer"></span>
+              <span id="consoleStatus" class="console-status mono"></span>
+            </div>
+
+            <div id="testsView" class="console-view" role="tabpanel">
+              <div id="testSummary" class="test-summary" hidden></div>
+              <div id="testOutput" class="test-output">
+                <div class="console-placeholder">
+                  <svg class="icon"><use href="#i-flask"/></svg>
+                  <p>Kodunu yaz, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> ile testleri çalıştır.</p>
+                </div>
+              </div>
+            </div>
+
+            <div id="scratchView" class="console-view" role="tabpanel" hidden>
+              <div class="scratch-input-row">
+                <textarea id="scratchExtra" class="scratch-extra mono" rows="2" spellcheck="false" placeholder="Ek kod (isteğe bağlı), ör: print(denklem_hesapla(5))"></textarea>
+                <button id="scratchRunBtn" class="btn btn-sm btn-secondary" type="button" title="Editördeki kod + ek kodu çalıştır (Shift+Enter)">
+                  <svg class="icon"><use href="#i-play"/></svg>Çalıştır
+                </button>
+              </div>
+              <div id="scratchOutput" class="scratch-output">
+                <div class="console-placeholder">
+                  <svg class="icon"><use href="#i-terminal"/></svg>
+                  <p>Editördeki kod çalışır, altına yazdığın ek satırlar da eklenir. Kısayol: <kbd>Shift</kbd>+<kbd>Enter</kbd></p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ======================= GENERATE MODAL ======================= -->
+  <div id="generateModal" class="modal-backdrop" hidden>
+    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="generateTitle">
+      <header class="modal-head">
+        <div>
+          <h2 id="generateTitle"><svg class="icon accent"><use href="#i-spark"/></svg>Notundan Test Üret</h2>
+          <p class="muted small">Ders notunu ya da kodunu ver; AI soruları yazar, her sorunun referans çözümü testlerle doğrulanır.</p>
+        </div>
+        <button class="icon-btn" type="button" data-close="generateModal" aria-label="Kapat"><svg class="icon"><use href="#i-close"/></svg></button>
+      </header>
+
+      <div class="modal-body">
+        <form id="generateForm" class="gen-grid" novalidate>
+          <div class="gen-source">
+            <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Dosya seç veya sürükle bırak">
+              <svg class="icon icon-lg"><use href="#i-upload"/></svg>
+              <div>
+                <strong>Dosyayı buraya bırak</strong> ya da <span class="link">seç</span>
+                <div class="muted small">.py · .md · .txt · .pdf · .ipynb · .json · .csv</div>
+              </div>
+              <input id="fileInput" type="file" accept=".py,.md,.txt,.pdf,.ipynb,.json,.csv,.html,.rst,.tex,.java,.js,.c,.cpp,text/*,application/pdf" hidden>
+            </div>
+
+            <div class="preset-row">
+              <span class="field-label">Hazır Ders Notları</span>
+              <div id="presetList" class="preset-list"><span class="muted small">Yükleniyor…</span></div>
+            </div>
+
+            <label class="field">
+              <span class="field-label">Not / Kod Metni <span id="sourceMeta" class="muted small mono">0 karakter</span></span>
+              <textarea id="sourceText" class="input mono source-text" rows="12" spellcheck="false" placeholder="Ders notunu, konu özetini ya da örnek kodları buraya yapıştır…"></textarea>
+            </label>
+          </div>
+
+          <div class="gen-options">
+            <label class="field">
+              <span class="field-label">AI Sağlayıcı</span>
+              <select id="genProvider" class="input">
+                <option value="auto">Otomatik</option>
+                <option value="claude">Claude CLI</option>
+                <option value="gemini">Gemini CLI</option>
+                <option value="codex">Codex CLI</option>
+                <option value="agy">Antigravity CLI</option>
+                <option value="custom">Özel CLI</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Model <span class="muted small">(isteğe bağlı)</span></span>
+              <input id="genModel" class="input mono" type="text" placeholder="varsayılan" autocomplete="off" spellcheck="false">
+            </label>
+            <div class="field-row">
+              <label class="field">
+                <span class="field-label">Soru Sayısı</span>
+                <select id="genCount" class="input">
+                  <option value="3">3</option>
+                  <option value="5" selected>5</option>
+                  <option value="8">8</option>
+                  <option value="10">10</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">Zorluk</span>
+                <select id="genDifficulty" class="input">
+                  <option value="karışık" selected>karışık</option>
+                  <option value="kolay">kolay</option>
+                  <option value="orta">orta</option>
+                  <option value="zor">zor</option>
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              <span class="field-label">Paket Başlığı <span class="muted small">(isteğe bağlı)</span></span>
+              <input id="genTitle" class="input" type="text" maxlength="120" placeholder="ör. Vize Provası: Listeler">
+            </label>
+            <label class="field">
+              <span class="field-label">Odak Konular <span class="muted small">(isteğe bağlı)</span></span>
+              <input id="genFocus" class="input" type="text" maxlength="300" placeholder="ör. sözlükler, dosya okuma, try/except">
+            </label>
+            <p id="genCustomHint" class="muted small" hidden>Özel CLI komutu <button type="button" class="link-btn inline" id="genOpenProviders">AI Bağlantıları</button> penceresinden ayarlanır.</p>
+          </div>
+        </form>
+
+        <div id="genError" class="callout callout-error" hidden></div>
+
+        <div id="genLoading" class="gen-loading" hidden>
+          <div class="moon-loader" aria-hidden="true"><span></span></div>
+          <div>
+            <strong>Sorular hazırlanıyor <span id="genElapsed" class="mono">0:00</span></strong>
+            <p class="muted small">AI notunu okuyup soruları yazıyor. Ardından her sorunun referans çözümü kendi testleriyle çalıştırılıyor; geçemeyen soru pakete girmez. Bu genelde 1–4 dakika sürer.</p>
+          </div>
+        </div>
+      </div>
+
+      <footer class="modal-foot">
+        <span class="muted small">Üretilen paket yalnız bu bilgisayarda saklanır.</span>
+        <span class="bar-spacer"></span>
+        <button id="genCancelBtn" class="btn btn-ghost" type="button">Vazgeç</button>
+        <button id="genSubmitBtn" class="btn btn-primary" type="submit" form="generateForm">
+          <svg class="icon"><use href="#i-spark"/></svg>Testi Üret
+        </button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ======================= PROVIDERS MODAL ======================= -->
+  <div id="providersModal" class="modal-backdrop" hidden>
+    <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="providersTitle">
+      <header class="modal-head">
+        <div>
+          <h2 id="providersTitle"><svg class="icon accent"><use href="#i-plug"/></svg>AI Bağlantıları</h2>
+          <p class="muted small">KodLab bilgisayarındaki AI komut satırı araçlarını kullanır. API anahtarı istemez.</p>
+        </div>
+        <div class="head-actions">
+          <button id="providersRefreshBtn" class="btn btn-sm btn-ghost" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Yenile</button>
+          <button class="icon-btn" type="button" data-close="providersModal" aria-label="Kapat"><svg class="icon"><use href="#i-close"/></svg></button>
+        </div>
+      </header>
+      <div class="modal-body">
+        <div class="field">
+          <span class="field-label">Varsayılan AI Sağlayıcı</span>
+          <div id="defaultProviderGroup" class="segmented" role="radiogroup" aria-label="Varsayılan sağlayıcı"></div>
+        </div>
+
+        <div id="providersList" class="provider-list">
+          <div class="muted small">Durum kontrol ediliyor…</div>
+        </div>
+
+        <div class="provider-card custom-card">
+          <div class="provider-card-head">
+            <strong><svg class="icon"><use href="#i-terminal"/></svg>Özel CLI Komutu</strong>
+            <span class="tag tag-violet">custom</span>
+          </div>
+          <p class="muted small">İstem (prompt) standart girişten verilir, yanıt standart çıkıştan okunur. Örnek: <code class="inline-code">ollama run qwen2.5-coder</code></p>
+          <input id="customCommandInput" class="input mono" type="text" placeholder="komut ve argümanlar" autocomplete="off" spellcheck="false">
+        </div>
+
+        <label class="field">
+          <span class="field-label">Varsayılan Model <span class="muted small">(isteğe bağlı, AI Koç ve test üretimi için)</span></span>
+          <input id="defaultModelInput" class="input mono" type="text" placeholder="boş bırakılırsa CLI varsayılanı" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= EXAM SUMMARY MODAL ======================= -->
+  <div id="examModal" class="modal-backdrop" hidden>
+    <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="examModalTitle">
+      <header class="modal-head">
+        <div>
+          <h2 id="examModalTitle"><svg class="icon accent"><use href="#i-trophy"/></svg>Sınav Sonucu</h2>
+          <p id="examPackName" class="muted small"></p>
+        </div>
+        <button class="icon-btn" type="button" data-close="examModal" aria-label="Kapat"><svg class="icon"><use href="#i-close"/></svg></button>
+      </header>
+      <div class="modal-body">
+        <div class="score-hero">
+          <div id="examGrade" class="grade-badge">--</div>
+          <div class="score-stats">
+            <div class="stat"><span class="stat-label">Puan</span><span id="examScore" class="stat-value mono">0 / 0</span></div>
+            <div class="stat"><span class="stat-label">Başarı</span><span id="examPercent" class="stat-value mono">%0</span></div>
+            <div class="stat"><span class="stat-label">Süre</span><span id="examElapsed" class="stat-value mono">00:00</span></div>
+          </div>
+        </div>
+        <div class="score-bar"><span id="examScoreBar"></span></div>
+        <h3 class="section-label">Soru Dökümü</h3>
+        <ul id="examBreakdown" class="breakdown-list"></ul>
+      </div>
+      <footer class="modal-foot">
+        <span class="muted small">Puan yalnız sınav süresinde tüm testleri geçen sorulardan hesaplanır.</span>
+        <span class="bar-spacer"></span>
+        <button id="examCloseBtn" class="btn btn-primary" type="button">Tamam</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ======================= CONFIRM DIALOG ======================= -->
+  <div id="confirmModal" class="modal-backdrop" hidden>
+    <div class="modal modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+      <header class="modal-head"><h2 id="confirmTitle">Emin misin?</h2></header>
+      <div class="modal-body"><p id="confirmText"></p></div>
+      <footer class="modal-foot">
+        <span class="bar-spacer"></span>
+        <button id="confirmCancel" class="btn btn-ghost" type="button">Vazgeç</button>
+        <button id="confirmOk" class="btn btn-primary" type="button">Tamam</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ======================= CHEATSHEET DRAWER ======================= -->
+  <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+  <aside id="cheatsheetDrawer" class="drawer" aria-hidden="true" aria-labelledby="cheatsheetTitle" role="dialog">
+    <header class="drawer-head">
+      <h2 id="cheatsheetTitle"><svg class="icon accent"><use href="#i-book"/></svg><span id="cheatsheetTitleText">Hızlı Özet</span></h2>
+      <div class="head-actions">
+        <button id="cheatsheetRefresh" class="icon-btn" type="button" title="Yenile" aria-label="Yenile"><svg class="icon"><use href="#i-refresh"/></svg></button>
+        <button id="cheatsheetClose" class="icon-btn" type="button" aria-label="Kapat"><svg class="icon"><use href="#i-close"/></svg></button>
+      </div>
+    </header>
+    <div id="cheatsheetBody" class="drawer-body md md-doc"></div>
+  </aside>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
