@@ -11,10 +11,20 @@ venv/
 # User progress & runtime data
 data/progress.json
 data/*.json
+notebooks/
 
 # User-generated custom exam packs (keep built-in packs tracked)
 packs/custom_*.json
 !packs/builtin_*.json
+
+# Packaging & mobile build outputs
+dist/
+build/
+*.rpm
+*.exe
+*.apk
+mobile/node_modules/
+mobile/android/
 
 # OS, logs & tooling
 .DS_Store

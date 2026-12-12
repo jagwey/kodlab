@@ -1,75 +1,63 @@
 # KodLab
 
-**Yerel, sıfır API anahtarlı Red Moon Test Stüdyosu — Çoktan Seçmeli, Kod Yazmalı & Karışık Sınav Platformu.**
+**Yerel, sıfır API anahtarlı Red Moon Test Stüdyosu, NotebookLM Çalışma Defteri & Çok Platformlu Sınav Uygulaması (Fedora `.rpm` · Windows `.exe` · Android `.apk`).**
 
-KodLab, tarayıcıda tamamen yerel çalışan modern bir test hazırlama ve sınav çalışma stüdyosudur. Haricî bir API anahtarına ihtiyaç duymadan bilgisayarınızda zaten oturum açtığınız **Claude Code (`claude`)**, **Gemini CLI (`gemini`)**, **OpenAI Codex (`codex`)**, **Google Antigravity (`agy`)** veya **özel bir CLI** üzerinden ders notlarınızı/PDF'lerinizi saniyeler içinde **Çoktan Seçmeli**, **Kod Yazmalı** ya da **Karışık** sınavlara dönüştürür ve adım adım soru-soru çözdürür.
+KodLab; ders notlarınızı, PDF'lerinizi, web bağlantılarınızı ve Google NotebookLM içeriklerinizi tek çalışma alanında toplayan, bilgisayarınızda zaten açık olan CLI oturumlarınız (**Claude Code**, **Gemini CLI**, **OpenAI Codex**, **Google Antigravity**, **Özel CLI**) veya doğrudan **Gemini AI Studio / Anthropic Claude API anahtarlarınız** üzerinden **Çoktan Seçmeli**, **Kod Yazmalı**, **Karışık Sınav**, **Çalışma Rehberi** ve **Flashcard** üreten yerel öncelikli bir eğitim platformudur.
 
-![KodLab v2 Test Stüdyosu](docs/preview.png)
+![KodLab v3 Test Stüdyosu](docs/preview.png)
 
 ---
 
-## Öne Çıkan Özellikler (v2.0)
+## Öne Çıkan Özellikler (v3.0.0)
 
-- **Test Stüdyosu (Notunu At → Test Hazırla):**
-  - `.pdf`, `.py`, `.md`, `.txt`, `.ipynb` dosyalarını sürükle bırak veya doğrudan metin yapıştır; bağlı CLI aracını ve soru tipini (`Çoktan Seçmeli`, `Kod Yazmalı`, `Karışık Sınav`) seçip tek tıkla test başlat.
-  - **Çoktan Seçmeli Mod (`mcq`):** Yalnızca yazılım değil her türlü ders notundan 4 şıklı sorular üretir; çıktı tahminli kod bloklarını renklendirir.
-  - **Kod Yazmalı Mod (`code`):** Üretilen her Python sorusunun referans çözümünü sunucuda kendi birim testleriyle çalıştırıp doğrulamadan pakete almaz.
-- **Sırayla Soru-Soru Test Akışı & Sonuç Analizi:**
-  - Numaralı adım çubuğu (`1..N`), geri sayımlı **Sınav Modu**, klavye kısayolları (`1–4`/`A–D`/`Enter` ile şık seçimi; `Ctrl+Enter`/`Shift+Enter` ile kod çalıştırma) ve bitişte **AA–FF** notlu analiz ekranı.
-  - Sonuç ekranından tek tıkla **"Sadece Yanlışları Tekrar Çöz"** veya **"Yanlış Konulardan AI Test Üret"** akışları.
-
-![KodLab Çoktan Seçmeli Oynatıcı](docs/preview_quiz.png)
-
+### 1. Test Stüdyosu & Sırayla Soru-Soru Akış
+- **Notunu At → Test Hazırla:** `.pdf`, `.py`, `.md`, `.txt`, `.ipynb` sürükle-bırak veya metin yapıştır; AI sağlayıcını ve soru tipini (`Çoktan Seçmeli`, `Kod Yazmalı`, `Karışık Sınav`) seçip anında test üret.
 - **40 Yerleşik Python Sınav Sorusu (4 Paket):**
-  - **Hızlı Quiz (`builtin_00_hizli_quiz`):** Python Sınav Tuzakları (Çoktan Seçmeli) — **12 şıklı soru**, 15 dk, 100p
-  - **Aşama 1 (`builtin_01_temeller`):** Temeller, String & Veri Yapıları — **10 kod sorusu**, 40 dk
-  - **Aşama 2 (`builtin_02_kontrol_fonksiyon`):** Koşullar, Döngüler & Fonksiyonlar — **10 kod sorusu**, 45 dk
-  - **Aşama 3 (`builtin_03_deneme_sinavi`):** Gerçek Python Deneme Sınavı (100p) — **8 kod sorusu**, 50 dk
-- **Çoklu CLI Sağlamlığı & AI Koç:**
-  - `Otomatik` modda bir CLI hata/kota döndürürse sonraki hazır CLI'ya geçer; **AI Bağlantıları** penceresinden tek tıkla **Test Et** ve **Terminalde Giriş Aç** sunar.
-  - **AI Koç:** Çözümü sızdırmadan Sokratik ipucu (`İpucu Al`), şık açıklaması (`Neden bu şık?`), hata yorumu (`Hatamı Açıkla`) ve kod incelemesi (`Kodumu Yorumla`) verir.
+  - **Hızlı Quiz (`builtin_00_hizli_quiz`):** 12 şıklı soru (15 dk, 100p)
+  - **Aşama 1 (`builtin_01_temeller`):** 10 kod sorusu
+  - **Aşama 2 (`builtin_02_kontrol_fonksiyon`):** 10 kod sorusu
+  - **Aşama 3 (`builtin_03_deneme_sinavi`):** 8 kod sorusu (100p)
+- **Sonuç & Analiz Ekranı:** `AA`–`FF` harf notu, Doğru/Yanlış/Boş/Süre istatistikleri, **"Sadece Yanlışları Tekrar Çöz"** ve **"Yanlış Konulardan AI Test Üret"**.
 
-> Gelecek sürüm planları (Matematik/Fen/Genel dersler, Ders Analizi, Deneme Sınavı Analizi ve Fedora paketleme) için [PROGRESS.md](PROGRESS.md) dosyasına bakın.
+### 2. NotebookLM Tarzı Çalışma Defterleri & Google NotebookLM Köprüsü
+- **Çoklu Kaynak:** Tek bir deftere birden fazla PDF, kod dosyası, hazır ders notu, metin ve web sayfası URL'si ekle.
+- **Çalışma Rehberi:** Tüm kaynakları özetleyen kapsamlı Türkçe çalışma kılavuzu oluştur.
+- **Bilgi Kartları (Flashcards):** Etkileşimli çevirmeli (`Space` / tıklama) kartlar ve *"Biliyorum / Tekrar Et"* ustalık takibi.
+- **Kaynakla Sohbet:** Yalnızca eklediğin kaynaklara dayanarak soru-cevap yap.
+- **Bu Defterden Test Üret:** Birikmiş kaynaklarından tek tıkla Çoktan Seçmeli, Kod Yazmalı veya Karışık sınav başlat.
+- **Google NotebookLM Enterprise API & İçe Aktarma:** `gcloud` OAuth / `GOOGLE_CLOUD_PROJECT` bağlantısı ile bulut defterlerini listele veya dışa aktarılan NotebookLM notlarını doğrudan içe aktar.
 
----
+![KodLab Çalışma Defterleri](docs/preview_notebooks.png)
 
-## Hızlı Başlangıç
-
-### Gereksinimler
-
-- **Python 3.10+** (yalnızca standart kütüphane yeterlidir; ek `pip` kurulumu gerekmez)
-- *(PDF metni çıkarma için isteğe bağlı)* `poppler-utils` (`pdftotext`)
-- *(AI Test Üretici ve AI Koç için)* Yerel CLI araçlarından en az biri (`claude`, `gemini`, `codex`, `agy` veya özel CLI)
-
-### 1. Doğrudan Çalıştırma
-
-```bash
-./start_kodlab.sh
-```
-
-Sunucu varsayılan olarak `http://127.0.0.1:8765` adresinde başlar ve tarayıcınızda açılır.
-
-### 2. Masaüstü Kısayolu & Arka Plan Servisi (Linux)
-
-```bash
-./install_desktop.sh
-```
-
-1. `static/icon.svg` dosyasını `~/.local/share/icons/hicolor/scalable/apps/kodlab.svg` konumuna kurar.
-2. `~/.config/systemd/user/kodlab.service` servisini etkinleştirip başlatır.
-3. `~/.local/share/applications/kodlab.desktop` başlatıcısını oluşturur.
+### 3. Çoklu AI Sağlayıcı & Güvenli Yerel Anahtar Deposu
+- **Yerel CLI'lar:** `claude`, `gemini`, `codex`, `agy` ve özel CLI komutu (`ollama` vb.). `Otomatik` mod bir sağlayıcı hata/kota verirse sıradakine geçer.
+- **Doğrudan API Desteği (`~/.config/kodlab/credentials.json`, `0600`):** Ücretsiz Google AI Studio `Gemini API Key`, Anthropic `Claude API Key`, OpenAI API Key, `GOOGLE_CLOUD_PROJECT` ve `NotebookLM OAuth Token` ayarlarını doğrudan arayüzden yönetip **"Test Et"** ile doğrulayabilirsin.
 
 ---
 
-## Klavye Kısayolları
+## İndirme & Kurulum (Fedora · Windows · Android)
 
-| Kısayol | İşlev |
-| --- | --- |
-| `1`–`4` / `A`–`D` | Çoktan seçmeli sorularda şık seç |
-| `Enter` | Şıkkı kontrol et veya sonraki soruya geç |
-| `Ctrl + Enter` | Kod sorusunda birim testlerini çalıştır |
-| `Shift + Enter` | Serbest konsolda kodu çalıştır |
-| `Tab` / `Shift + Tab` | Editörde 4 boşluk girinti ekle / geri al |
+Hazır paketleri [GitHub Releases](https://github.com/jagwey/kodlab/releases) sayfasından indirebilirsin:
+
+| Platform | Paket | Özellik |
+| --- | --- | --- |
+| **Fedora Linux** *(Öncelikli)* | `kodlab-3.0.0-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`kodlab`), masaüstü ikonu, `/usr/bin/kodlab-server` ve `systemd --user` servisi |
+| **Windows 10/11** | `KodLab-Windows-x64.exe` | Tek dosyalık taşınabilir uygulama (WebView2 yerel pencere + Python arka ucu) |
+| **Android** | `KodLab-Android.apk` | Çevrimdışı 12 soruluk Python Quiz + Flashcard, telefondan Gemini/Claude API ile test/kart üretimi ve aynı Wi-Fi'dan PC KodLab (`--lan`) bağlantısı |
+
+### Fedora `.rpm` Kurulumu (Önerilen)
+```bash
+sudo dnf install ./kodlab-3.0.0-1.fc*.noarch.rpm
+kodlab
+```
+
+### Kaynaktan Çalıştırma / Geliştirici Kurulumu
+```bash
+./start_kodlab.sh          # Tarayıcıda başlat (http://127.0.0.1:8765)
+./start_kodlab.sh --lan    # Android eşlikçi uygulaması için yerel ağda (0.0.0.0:8765) aç
+./install_desktop.sh       # Yerel GTK4 masaüstü uygulaması + systemd --user servisi kur
+bash packaging/fedora/build_rpm.sh   # Yerel .noarch.rpm paketi üret (dist/ altına)
+```
 
 ---
 
@@ -77,15 +65,17 @@ Sunucu varsayılan olarak `http://127.0.0.1:8765` adresinde başlar ve tarayıc�
 
 | Dosya / Dizin | Sorumluluk |
 | --- | --- |
-| `server.py` | Yerel HTTP API (`127.0.0.1:8765`), MCQ/Kod değerlendirme, ilerleme ve paket yönetimi |
-| `runner.py` | İzole alt süreçte Python kod yürütücü, test koşucu ve Türkçe hata biçimlendirici |
-| `providers.py` | Çoklu yerel AI CLI motoru (`claude`, `gemini`, `codex`, `agy`, özel komut) — `mcq`/`code`/`mixed` üretimi, failover & AI Koç |
-| `seed_exam_packs.py` | 40 yerleşik soruyu (12 MCQ + 28 Kod) üreten ve doğrulayan tohum betiği |
-| `static/` | Çevrimdışı Red Moon Stüdyo, adım adım oynatıcı, Python sözdizimi editörü ve sonuç ekranı |
-| `PROGRESS.md` | Tamamlanan kilometre taşları ve v3+ vizyon yol haritası |
-| `packs/builtin_*.json` | Depoyla gelen 4 yerleşik sınav paketi |
-| `packs/custom_*.json` | Kullanıcı tarafından üretilen paketler (`.gitignore` ile hariç tutulur) |
-| `data/progress.json` | Yerel ilerleme kaydı (`.gitignore` ile hariç tutulur) |
+| `server.py` | Yerel/LAN HTTP API (`3.0.0`), salt okunur `/usr/share/kodlab` uyumu (`~/.local/share/kodlab`), CORS |
+| `providers.py` | Çoklu CLI (`claude`, `gemini`, `codex`, `agy`, özel) + HTTPS API (`gemini_api`, `claude_api`) + otomatik failover |
+| `credentials.py` | `0600` izinli yerel anahtar/GCP/OAuth deposu |
+| `notebooks.py` | NotebookLM tarzı çalışma defterleri, URL kazıyıcı, rehber/flashcard/sohbet + Google Discovery Engine API |
+| `runner.py` | İzole alt süreçte Python kod yürütücü ve Türkçe hata biçimlendirici |
+| `seed_exam_packs.py` | 40 yerleşik soruyu (12 MCQ + 28 Kod) doğrulayan tohum betiği |
+| `kodlab_desktop.py` | Fedora yerel GTK4 + Libadwaita + WebKit6 pencere kabuğu |
+| `packaging/fedora/` | `kodlab.spec` ve `build_rpm.sh` |
+| `packaging/windows/` | PyInstaller + `pywebview` Windows `.exe` sarmalayıcısı |
+| `mobile/` | Capacitor hibrit Android `.apk` projesi (çevrimdışı quiz/flashcard + mobil AI + PC Wi-Fi eşleştirme) |
+| `PROGRESS.md` | Sürüm geçmişi ve v4+ vizyon yol haritası |
 
 ---
 

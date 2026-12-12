@@ -1,0 +1,1117 @@
+#!/usr/bin/env python3
+"""NotebookLM-style study notebooks and Google NotebookLM Enterprise cloud bridge (stdlib only).
+
+Notebooks are stored as individual JSON files under ``<WRITABLE_DATA_DIR>/notebooks/<nb_id>.json``.
+Each notebook holds multiple sources (text, uploaded file, web URL, NotebookLM export) and
+supports AI-generated study guides, structured flashcards, grounded Turkish chat, and exam pack
+generation via ``providers.py``.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import os
+import re
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Any, Callable
+
+import credentials
+import providers
+
+HTTP_USER_AGENT = "KodLab/3.0"
+MAX_URL_BYTES = 2 * 1024 * 1024
+URL_TIMEOUT = 15.0
+CLOUD_TIMEOUT = 12.0
+MAX_SOURCE_TEXT_CHARS = 500_000
+MAX_CONTEXT_CHARS = 28_000
+MAX_CHAT_MESSAGES = 100
+PREVIEW_CHARS = 240
+
+NB_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{1,120}$")
+CLOUD_NAME_RE = re.compile(r"^projects/[A-Za-z0-9._\-]+/locations/[A-Za-z0-9._\-]+/notebooks/[A-Za-z0-9._\-]+$")
+SIMPLE_ID_RE = re.compile(r"^[A-Za-z0-9._\-]{1,160}$")
+
+DISCOVERY_ENGINE_BASE = "https://global-discoveryengine.googleapis.com/v1alpha"
+VALID_SOURCE_KINDS = ("text", "file", "url", "notebooklm")
+
+NOTEBOOKLM_SETUP_STEPS = [
+    "Google Cloud Console'da NotebookLM Enterprise (Discovery Engine) API'sini etkinleştir.",
+    "Ayarlar > Anahtarlar bölümüne Google Cloud Proje Kimliğini (google_cloud_project) gir.",
+    "Terminalde `gcloud auth login` çalıştır veya Ayarlar > Anahtarlar bölümüne OAuth erişim belirteci (notebooklm_oauth_token) ekle.",
+    "Bireysel NotebookLM (notebooklm.google.com) kullanıyorsan notlarını veya kaynaklarını metin olarak kopyalayıp 'NotebookLM Metin İçe Aktar' ile doğrudan çalışma defterine dönüştürebilirsin.",
+]
+
+_nb_lock = threading.RLock()
+
+
+class NotebookError(Exception):
+    """Structured domain error mapped to HTTP status codes by server.py."""
+
+    def __init__(self, status: int, message: str, extra: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.status = status
+        self.message = message
+        self.extra = extra or {}
+
+
+# --------------------------------------------------------------------------- helpers
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _slugify(text: str, limit: int = 24) -> str:
+    table = str.maketrans("çğıöşüÇĞİÖŞÜâîû", "cgiosuCGIOSUaiu")
+    slug = re.sub(r"[^a-z0-9]+", "_", (text or "").translate(table).lower()).strip("_")
+    return slug[:limit].strip("_") or "defter"
+
+
+def _make_preview(text: str) -> str:
+    compact = re.sub(r"\s+", " ", (text or "")).strip()
+    if len(compact) <= PREVIEW_CHARS:
+        return compact
+    return compact[:PREVIEW_CHARS - 1].rstrip() + "…"
+
+
+def _atomic_write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp{os.getpid()}_{threading.get_ident()}")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _nb_path(notebooks_dir: Path, nb_id: str) -> Path:
+    if not NB_ID_RE.match(nb_id or ""):
+        raise NotebookError(400, "Geçersiz defter kimliği.")
+    return Path(notebooks_dir) / f"{nb_id}.json"
+
+
+def _load_raw_unlocked(notebooks_dir: Path, nb_id: str) -> dict[str, Any]:
+    path = _nb_path(notebooks_dir, nb_id)
+    if not path.is_file():
+        raise NotebookError(404, f"Çalışma defteri bulunamadı: {nb_id}")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise NotebookError(500, f"Defter dosyası okunamadı: {exc}")
+    if not isinstance(data, dict):
+        raise NotebookError(500, "Defter dosyası bozuk.")
+    data.setdefault("id", nb_id)
+    data.setdefault("title", nb_id)
+    data.setdefault("description", "")
+    data.setdefault("created_at", _now_iso())
+    data.setdefault("updated_at", data["created_at"])
+    data.setdefault("sources", [])
+    data.setdefault("study_guide", None)
+    data.setdefault("flashcards", [])
+    data.setdefault("chat", [])
+    return data
+
+
+def _save_raw_unlocked(notebooks_dir: Path, nb: dict[str, Any]) -> None:
+    nb_id = str(nb.get("id") or "")
+    path = _nb_path(notebooks_dir, nb_id)
+    _atomic_write_json(path, nb)
+
+
+def _public_source(src: dict[str, Any]) -> dict[str, Any]:
+    text = str(src.get("text") or "")
+    chars = src.get("chars")
+    if not isinstance(chars, int):
+        chars = len(text)
+    out: dict[str, Any] = {
+        "id": str(src.get("id") or ""),
+        "name": str(src.get("name") or "Kaynak"),
+        "kind": str(src.get("kind") or "text"),
+        "chars": chars,
+        "preview": str(src.get("preview") or _make_preview(text)),
+        "added_at": str(src.get("added_at") or ""),
+    }
+    url = str(src.get("url") or "").strip()
+    if url:
+        out["url"] = url
+    return out
+
+
+def _clean_flashcard(fc: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": str(fc.get("id") or ""),
+        "front": str(fc.get("front") or ""),
+        "back": str(fc.get("back") or ""),
+        "topic": str(fc.get("topic") or "Genel"),
+        "mastered": bool(fc.get("mastered")),
+    }
+
+
+def _clean_chat_msg(msg: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "role": str(msg.get("role") or "user"),
+        "text": str(msg.get("text") or ""),
+        "ts": str(msg.get("ts") or ""),
+    }
+    if msg.get("provider_used"):
+        out["provider_used"] = str(msg["provider_used"])
+    return out
+
+
+def notebook_public_view(nb: dict[str, Any]) -> dict[str, Any]:
+    sources = [s for s in (nb.get("sources") or []) if isinstance(s, dict)]
+    flashcards = [_clean_flashcard(fc) for fc in (nb.get("flashcards") or []) if isinstance(fc, dict)]
+    chat = [_clean_chat_msg(m) for m in (nb.get("chat") or []) if isinstance(m, dict)]
+    sg = nb.get("study_guide")
+    if isinstance(sg, dict) and str(sg.get("markdown") or "").strip():
+        study_guide: dict[str, Any] | None = {
+            "markdown": str(sg.get("markdown") or ""),
+            "provider_used": str(sg.get("provider_used") or ""),
+            "generated_at": str(sg.get("generated_at") or ""),
+        }
+    else:
+        study_guide = None
+    pub_sources = [_public_source(s) for s in sources]
+    total_chars = sum(s["chars"] for s in pub_sources)
+    return {
+        "id": str(nb.get("id") or ""),
+        "title": str(nb.get("title") or ""),
+        "description": str(nb.get("description") or ""),
+        "created_at": str(nb.get("created_at") or ""),
+        "updated_at": str(nb.get("updated_at") or ""),
+        "source_count": len(pub_sources),
+        "total_chars": total_chars,
+        "sources": pub_sources,
+        "study_guide": study_guide,
+        "flashcards": flashcards,
+        "chat": chat,
+    }
+
+
+def notebook_summary(nb: dict[str, Any]) -> dict[str, Any]:
+    sources = [s for s in (nb.get("sources") or []) if isinstance(s, dict)]
+    flashcards = [fc for fc in (nb.get("flashcards") or []) if isinstance(fc, dict)]
+    chat = [m for m in (nb.get("chat") or []) if isinstance(m, dict)]
+    sg = nb.get("study_guide")
+    total_chars = 0
+    for s in sources:
+        c = s.get("chars")
+        total_chars += c if isinstance(c, int) else len(str(s.get("text") or ""))
+    return {
+        "id": str(nb.get("id") or ""),
+        "title": str(nb.get("title") or ""),
+        "description": str(nb.get("description") or ""),
+        "source_count": len(sources),
+        "total_chars": total_chars,
+        "flashcard_count": len(flashcards),
+        "mastered_count": sum(1 for fc in flashcards if fc.get("mastered")),
+        "has_study_guide": bool(isinstance(sg, dict) and str(sg.get("markdown") or "").strip()),
+        "chat_count": len(chat),
+        "updated_at": str(nb.get("updated_at") or nb.get("created_at") or ""),
+    }
+
+
+# --------------------------------------------------------------------------- HTML / URL extraction
+
+class _HTMLTextExtractor(HTMLParser):
+    _SKIP_TAGS = frozenset({"script", "style", "noscript", "svg", "template"})
+    _BLOCK_TAGS = frozenset({
+        "p", "div", "br", "li", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6",
+        "section", "article", "header", "footer", "main", "aside", "nav", "pre",
+        "blockquote", "hr", "dt", "dd", "ul", "ol", "table", "figcaption",
+    })
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._skip_stack: list[str] = []
+        self._in_title = False
+        self._title_parts: list[str] = []
+        self._chunks: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t in self._SKIP_TAGS:
+            self._skip_stack.append(t)
+            return
+        if self._skip_stack:
+            return
+        if t == "title":
+            self._in_title = True
+        elif t in self._BLOCK_TAGS:
+            self._chunks.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in self._SKIP_TAGS and self._skip_stack:
+            for idx in range(len(self._skip_stack) - 1, -1, -1):
+                if self._skip_stack[idx] == t:
+                    del self._skip_stack[idx]
+                    break
+            return
+        if self._skip_stack:
+            return
+        if t == "title":
+            self._in_title = False
+        elif t in self._BLOCK_TAGS:
+            self._chunks.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if not data or self._skip_stack:
+            return
+        if self._in_title:
+            self._title_parts.append(data)
+            return
+        self._chunks.append(data)
+
+    def get_title(self) -> str:
+        return re.sub(r"\s+", " ", "".join(self._title_parts)).strip()
+
+    def get_text(self) -> str:
+        raw = "".join(self._chunks).replace("\r\n", "\n").replace("\r", "\n")
+        lines = [re.sub(r"[ \t\f\v]+", " ", line).strip() for line in raw.split("\n")]
+        cleaned: list[str] = []
+        blank_run = 0
+        for line in lines:
+            if not line:
+                blank_run += 1
+                if blank_run <= 1 and cleaned:
+                    cleaned.append("")
+            else:
+                blank_run = 0
+                cleaned.append(line)
+        return "\n".join(cleaned).strip()
+
+
+def html_to_text(html_doc: str) -> tuple[str, str]:
+    """Strip scripts/styles/tags from HTML and return ``(clean_text, page_title)``."""
+    parser = _HTMLTextExtractor()
+    parser.feed(html_doc or "")
+    parser.close()
+    return parser.get_text(), parser.get_title()
+
+
+def fetch_url_text(url: str) -> tuple[str, str]:
+    """Validate and fetch an HTTP(S) URL (max 2 MB, 15 s timeout) into clean readable text.
+
+    Returns ``(text, suggested_title)``. Raises ``NotebookError`` on validation or fetch error.
+    """
+    raw_url = (url or "").strip()
+    if not raw_url or any(ch in raw_url for ch in ("\r", "\n", "\x00")):
+        raise NotebookError(400, "Geçerli bir http:// veya https:// adresi gir.")
+    parsed = urllib.parse.urlsplit(raw_url)
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https") or not parsed.netloc:
+        raise NotebookError(400, "Yalnızca http:// veya https:// adresleri desteklenir.")
+
+    req = urllib.request.Request(
+        raw_url,
+        method="GET",
+        headers={
+            "User-Agent": HTTP_USER_AGENT,
+            "Accept": "text/html, text/plain, text/markdown;q=0.9, */*;q=0.5",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=URL_TIMEOUT) as resp:
+            cl = resp.headers.get("Content-Length")
+            if cl and cl.isdigit() and int(cl) > MAX_URL_BYTES:
+                raise NotebookError(400, "URL içeriği 2 MB sınırını aşıyor.")
+            raw = resp.read(MAX_URL_BYTES + 1)
+            if len(raw) > MAX_URL_BYTES:
+                raise NotebookError(400, "URL içeriği 2 MB sınırını aşıyor.")
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            charset = resp.headers.get_content_charset() or "utf-8"
+    except NotebookError:
+        raise
+    except urllib.error.HTTPError as exc:
+        raise NotebookError(400, f"URL açılamadı (HTTP {exc.code}).")
+    except urllib.error.URLError as exc:
+        reason = exc.reason
+        if isinstance(reason, TimeoutError) or "timed out" in str(reason).lower():
+            raise NotebookError(400, f"URL {int(URL_TIMEOUT)} sn içinde yanıt vermedi.")
+        raise NotebookError(400, f"URL'ye bağlanılamadı: {reason}")
+    except TimeoutError:
+        raise NotebookError(400, f"URL {int(URL_TIMEOUT)} sn içinde yanıt vermedi.")
+    except OSError as exc:
+        raise NotebookError(400, f"URL okuma hatası: {exc}")
+
+    if b"\x00" in raw[:4096]:
+        raise NotebookError(400, "URL metin veya HTML sayfası değil (ikili içerik).")
+    try:
+        decoded = raw.decode(charset, errors="replace")
+    except LookupError:
+        decoded = raw.decode("utf-8", errors="replace")
+
+    stripped_start = decoded.lstrip()[:64].lower()
+    is_html = ("html" in ctype or "xml" in ctype or stripped_start.startswith(("<!doctype", "<html", "<head", "<body")))
+    if is_html:
+        text, title = html_to_text(decoded)
+    else:
+        text = decoded.replace("\r\n", "\n").replace("\r", "\n").strip()
+        title = ""
+
+    if not text:
+        raise NotebookError(400, "Bu adresten okunabilir metin çıkarılamadı.")
+    if len(text) > MAX_SOURCE_TEXT_CHARS:
+        text = text[:MAX_SOURCE_TEXT_CHARS]
+    fallback_name = parsed.netloc + (parsed.path if parsed.path not in ("", "/") else "")
+    return text, (title or fallback_name)
+
+
+# --------------------------------------------------------------------------- CRUD
+
+def list_notebooks(notebooks_dir: Path) -> list[dict[str, Any]]:
+    root = Path(notebooks_dir)
+    if not root.is_dir():
+        return []
+    out: list[dict[str, Any]] = []
+    with _nb_lock:
+        for path in root.glob("*.json"):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            data.setdefault("id", path.stem)
+            out.append(notebook_summary(data))
+    out.sort(key=lambda item: (item.get("updated_at") or "", item.get("id") or ""), reverse=True)
+    return out
+
+
+def create_notebook(notebooks_dir: Path, title: str, description: str = "") -> dict[str, Any]:
+    clean_title = str(title or "").strip()
+    if not clean_title:
+        raise NotebookError(400, "'title' alanı gerekli.")
+    if len(clean_title) > 160:
+        clean_title = clean_title[:160].strip()
+    clean_desc = str(description or "").strip()[:1000]
+    now = _now_iso()
+    nb_id = f"nb_{int(time.time())}_{_slugify(clean_title, 18)}_{secrets.token_hex(2)}"
+    nb = {
+        "id": nb_id,
+        "title": clean_title,
+        "description": clean_desc,
+        "created_at": now,
+        "updated_at": now,
+        "sources": [],
+        "study_guide": None,
+        "flashcards": [],
+        "chat": [],
+    }
+    with _nb_lock:
+        _save_raw_unlocked(notebooks_dir, nb)
+    return notebook_public_view(nb)
+
+
+def get_notebook(notebooks_dir: Path, nb_id: str) -> dict[str, Any]:
+    with _nb_lock:
+        nb = _load_raw_unlocked(notebooks_dir, nb_id)
+    return notebook_public_view(nb)
+
+
+def delete_notebook(notebooks_dir: Path, nb_id: str) -> str:
+    with _nb_lock:
+        path = _nb_path(notebooks_dir, nb_id)
+        if not path.is_file():
+            raise NotebookError(404, f"Çalışma defteri bulunamadı: {nb_id}")
+        path.unlink(missing_ok=True)
+    return nb_id
+
+
+def add_source(
+    notebooks_dir: Path,
+    nb_id: str,
+    body: dict[str, Any],
+    extract_text_fn: Callable[[str, bytes], tuple[str | None, str | None]],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Add a text, file, URL, or NotebookLM source to a notebook.
+
+    Returns ``(public_source, public_notebook)``.
+    """
+    if not isinstance(body, dict):
+        raise NotebookError(400, "Geçersiz kaynak verisi.")
+
+    # Verify notebook exists before doing any slow URL fetch or file decoding.
+    with _nb_lock:
+        existing = _load_raw_unlocked(notebooks_dir, nb_id)
+        existing_count = len(existing.get("sources") or [])
+
+    raw_kind = str(body.get("kind") or "").strip().lower()
+    has_b64 = isinstance(body.get("content_base64"), str) and bool(body.get("content_base64", "").strip())
+    has_url = isinstance(body.get("url"), str) and bool(body.get("url", "").strip())
+    if not raw_kind:
+        if has_b64:
+            kind = "file"
+        elif has_url:
+            kind = "url"
+        else:
+            kind = "text"
+    else:
+        kind = raw_kind
+    if kind not in VALID_SOURCE_KINDS:
+        raise NotebookError(400, f"Geçersiz kaynak türü: {kind}. (text, file, url, notebooklm)")
+
+    explicit_name = str(body.get("name") or "").strip()
+    source_url = ""
+
+    if kind == "url":
+        source_url = str(body.get("url") or "").strip()
+        if not source_url:
+            raise NotebookError(400, "'url' alanı gerekli.")
+        text, suggested_name = fetch_url_text(source_url)
+        name = explicit_name or suggested_name
+    elif kind == "file" or (has_b64 and kind != "url"):
+        filename = str(body.get("filename") or explicit_name or "dosya.txt")
+        if has_b64:
+            b64 = str(body.get("content_base64") or "")
+            if "," in b64[:100] and b64.startswith("data:"):
+                b64 = b64.split(",", 1)[1]
+            try:
+                raw = base64.b64decode(b64, validate=False)
+            except (binascii.Error, ValueError) as exc:
+                raise NotebookError(400, f"Base64 çözülemedi: {exc}")
+            extracted, err = extract_text_fn(filename, raw)
+            if err or extracted is None:
+                raise NotebookError(400, err or "Dosya okunamadı.")
+            text = extracted.strip()
+        else:
+            text = str(body.get("text") or "").strip()
+            if not text:
+                raise NotebookError(400, "Dosya için 'content_base64' veya 'text' gerekli.")
+        name = explicit_name or Path(filename).name
+        kind = "file"
+    else:
+        text = str(body.get("text") or "").strip()
+        if not text:
+            raise NotebookError(400, "'text' alanı boş olamaz.")
+        default_name = "NotebookLM Dışa Aktarımı" if kind == "notebooklm" else f"Not #{existing_count + 1}"
+        name = explicit_name or default_name
+
+    if not text:
+        raise NotebookError(400, "Kaynak metni boş olamaz.")
+    if len(text) > MAX_SOURCE_TEXT_CHARS:
+        text = text[:MAX_SOURCE_TEXT_CHARS]
+
+    now = _now_iso()
+    src_obj: dict[str, Any] = {
+        "id": f"src_{secrets.token_hex(4)}",
+        "name": name[:160],
+        "kind": kind,
+        "text": text,
+        "chars": len(text),
+        "preview": _make_preview(text),
+        "added_at": now,
+    }
+    if source_url:
+        src_obj["url"] = source_url
+
+    with _nb_lock:
+        nb = _load_raw_unlocked(notebooks_dir, nb_id)
+        nb.setdefault("sources", []).append(src_obj)
+        nb["updated_at"] = now
+        _save_raw_unlocked(notebooks_dir, nb)
+        pub_nb = notebook_public_view(nb)
+
+    return _public_source(src_obj), pub_nb
+
+
+def delete_source(notebooks_dir: Path, nb_id: str, src_id: str) -> str:
+    with _nb_lock:
+        nb = _load_raw_unlocked(notebooks_dir, nb_id)
+        sources = nb.get("sources") or []
+        kept = [s for s in sources if not (isinstance(s, dict) and s.get("id") == src_id)]
+        if len(kept) == len(sources):
+            raise NotebookError(404, f"Kaynak bulunamadı: {src_id}")
+        nb["sources"] = kept
+        nb["updated_at"] = _now_iso()
+        _save_raw_unlocked(notebooks_dir, nb)
+    return src_id
+
+
+# --------------------------------------------------------------------------- source context assembly
+
+def _combine_sources(nb: dict[str, Any], max_chars: int = MAX_CONTEXT_CHARS) -> str:
+    sources = [s for s in (nb.get("sources") or []) if isinstance(s, dict) and str(s.get("text") or "").strip()]
+    if not sources:
+        raise NotebookError(400, "Bu defterde henüz kaynak yok. Önce metin, dosya veya URL ekle.")
+
+    raw_parts = []
+    for i, s in enumerate(sources, 1):
+        header = f"=== KAYNAK {i}: {s.get('name') or 'Kaynak'} ({s.get('kind') or 'text'}) ==="
+        body = str(s.get("text") or "").strip()
+        raw_parts.append((header, body))
+
+    total = sum(len(h) + len(b) + 4 for h, b in raw_parts)
+    if total <= max_chars:
+        return "\n\n".join(f"{h}\n{b}" for h, b in raw_parts)
+
+    # Distribute budget fairly so later sources are never starved out.
+    overhead = sum(len(h) + 28 for h, _ in raw_parts)
+    avail = max(1000, max_chars - overhead)
+    per_share = max(400, avail // len(raw_parts))
+    pieces: list[str] = []
+    for header, body in raw_parts:
+        if len(body) > per_share:
+            body = body[:per_share].rstrip() + "\n[... kısaltıldı]"
+        pieces.append(f"{header}\n{body}")
+    return "\n\n".join(pieces)
+
+
+# --------------------------------------------------------------------------- AI features
+
+def generate_study_guide(
+    notebooks_dir: Path,
+    nb_id: str,
+    provider_id: str = "auto",
+    model: str | None = None,
+    custom_command: str | None = None,
+) -> dict[str, Any]:
+    started = time.monotonic()
+    with _nb_lock:
+        nb = _load_raw_unlocked(notebooks_dir, nb_id)
+        title = str(nb.get("title") or "Çalışma Defteri")
+        context = _combine_sources(nb)
+
+    prompt = f"""Sen KodLab'da bir öğrenci için NotebookLM tarzı çalışma kılavuzu hazırlayan uzman bir eğitmensin.
+Yalnızca aşağıda verilen defter kaynaklarına dayanarak doğal, sade ve akıcı Türkçe ile düzenli bir Markdown çalışma kılavuzu hazırla.
+Kaynaklarda olmayan bilgileri uydurma.
+
+Defter Başlığı: {title}
+
+KILAVUZ YAPISI (Markdown başlıklarıyla):
+## Kısa Özet
+(Konunun bütününü 3-5 cümlede özetle.)
+
+## Temel Kavramlar ve Tanımlar
+(Maddeler hâlinde en önemli kavramlar ve net açıklamaları.)
+
+## Önemli İlişkiler, Kurallar ve Örnekler
+(Kaynaklardaki karşılaştırmalar, formüller, süreçler veya kod kalıpları.)
+
+## Sınavda Dikkat Edilecek Tuzaklar
+(Sık yapılan hatalar ve karıştırılan noktalar.)
+
+## Hızlı Tekrar Kontrol Listesi
+(Öğrencinin kendini sınayabileceği 5-8 kısa madde.)
+
+KAYNAKLAR:
+<<<
+{context}
+>>>
+"""
+    res = providers.call_provider(provider_id, prompt, model=model, custom_command=custom_command,
+                                  timeout=providers.GEN_TIMEOUT)
+    provider_used = res.get("provider_used") or provider_id
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+    if not res.get("ok"):
+        raise NotebookError(502, res.get("error") or "Çalışma kılavuzu üretilemedi.",
+                            {"provider_used": provider_used, "elapsed_ms": elapsed_ms})
+
+    now = _now_iso()
+    study_guide = {
+        "markdown": str(res["text"]).strip(),
+        "provider_used": provider_used,
+        "generated_at": now,
+    }
+    with _nb_lock:
+        latest = _load_raw_unlocked(notebooks_dir, nb_id)
+        latest["study_guide"] = study_guide
+        latest["updated_at"] = now
+        _save_raw_unlocked(notebooks_dir, latest)
+
+    return {
+        "ok": True,
+        "study_guide": study_guide,
+        "provider_used": provider_used,
+        "elapsed_ms": elapsed_ms,
+    }
+
+
+def generate_flashcards(
+    notebooks_dir: Path,
+    nb_id: str,
+    provider_id: str = "auto",
+    count: int = 10,
+    model: str | None = None,
+    custom_command: str | None = None,
+    append: bool = False,
+) -> dict[str, Any]:
+    started = time.monotonic()
+    try:
+        card_count = max(1, min(30, int(count or 10)))
+    except (TypeError, ValueError):
+        card_count = 10
+
+    with _nb_lock:
+        nb = _load_raw_unlocked(notebooks_dir, nb_id)
+        title = str(nb.get("title") or "Çalışma Defteri")
+        context = _combine_sources(nb)
+
+    schema_example = {
+        "flashcards": [
+            {
+                "front": "Kısa, tek odaklı soru veya kavram",
+                "back": "Kaynaklara dayalı net ve anlaşılır yanıt (1-3 cümle)",
+                "topic": "Alt konu adı",
+            }
+        ]
+    }
+    prompt = f"""Sen KodLab'da sınav hazırlığı için bilgi kartı (flashcard) üreten bir eğitmensin.
+Yalnızca aşağıdaki defter kaynaklarına dayanarak tam olarak {card_count} adet bilgi kartı üret.
+
+Defter Başlığı: {title}
+
+KURALLAR:
+- Tüm metinler doğal, sade Türkçe olsun.
+- Her kartın `front` alanı kısa bir soru/kavram, `back` alanı net ve doğru cevap, `topic` alanı kısa konu başlığı olsun.
+- Kaynaklarda geçmeyen bilgi ekleme; tekrar eden kart üretme.
+- ÇIKTI: Yalnızca aşağıdaki şemaya uyan GEÇERLİ JSON döndür. Ek açıklama yazma.
+
+ŞEMA ÖRNEĞİ:
+{json.dumps(schema_example, ensure_ascii=False, indent=2)}
+
+KAYNAKLAR:
+<<<
+{context}
+>>>
+"""
+    res = providers.call_provider(provider_id, prompt, model=model, custom_command=custom_command,
+                                  timeout=providers.GEN_TIMEOUT)
+    provider_used = res.get("provider_used") or provider_id
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+    if not res.get("ok"):
+        raise NotebookError(502, res.get("error") or "Bilgi kartları üretilemedi.",
+                            {"provider_used": provider_used, "elapsed_ms": elapsed_ms})
+
+    try:
+        parsed = providers.extract_json(res["text"])
+    except ValueError as exc:
+        raise NotebookError(502, f"{exc} Yanıtın başı: {res['text'][:300]}",
+                            {"provider_used": provider_used, "elapsed_ms": elapsed_ms})
+
+    if isinstance(parsed, list):
+        raw_cards = parsed
+    elif isinstance(parsed, dict):
+        raw_cards = parsed.get("flashcards") or parsed.get("cards") or []
+    else:
+        raw_cards = []
+    if not isinstance(raw_cards, list):
+        raw_cards = []
+
+    valid_cards: list[dict[str, Any]] = []
+    for item in raw_cards:
+        if not isinstance(item, dict):
+            continue
+        front = str(item.get("front") or "").strip()
+        back = str(item.get("back") or "").strip()
+        if not front or not back:
+            continue
+        topic = str(item.get("topic") or "Genel").strip() or "Genel"
+        valid_cards.append({
+            "id": f"fc_{secrets.token_hex(4)}",
+            "front": front,
+            "back": back,
+            "topic": topic[:80],
+            "mastered": False,
+        })
+
+    if not valid_cards:
+        raise NotebookError(502, "Geçerli bilgi kartı üretilemedi (boş front/back).",
+                            {"provider_used": provider_used, "elapsed_ms": elapsed_ms})
+
+    now = _now_iso()
+    with _nb_lock:
+        latest = _load_raw_unlocked(notebooks_dir, nb_id)
+        if append:
+            existing = [_clean_flashcard(fc) for fc in (latest.get("flashcards") or []) if isinstance(fc, dict)]
+            saved_cards = existing + valid_cards
+        else:
+            saved_cards = valid_cards
+        latest["flashcards"] = saved_cards
+        latest["updated_at"] = now
+        _save_raw_unlocked(notebooks_dir, latest)
+
+    return {
+        "ok": True,
+        "flashcards": saved_cards,
+        "provider_used": provider_used,
+        "elapsed_ms": elapsed_ms,
+    }
+
+
+def update_flashcard(notebooks_dir: Path, nb_id: str, fc_id: str, mastered: Any) -> dict[str, Any]:
+    if not isinstance(mastered, bool):
+        raise NotebookError(400, "'mastered' alanı true veya false olmalı.")
+    with _nb_lock:
+        nb = _load_raw_unlocked(notebooks_dir, nb_id)
+        target: dict[str, Any] | None = None
+        for fc in nb.get("flashcards") or []:
+            if isinstance(fc, dict) and fc.get("id") == fc_id:
+                fc["mastered"] = mastered
+                target = _clean_flashcard(fc)
+                break
+        if target is None:
+            raise NotebookError(404, f"Bilgi kartı bulunamadı: {fc_id}")
+        nb["updated_at"] = _now_iso()
+        _save_raw_unlocked(notebooks_dir, nb)
+    return target
+
+
+def chat_with_notebook(
+    notebooks_dir: Path,
+    nb_id: str,
+    message: str,
+    provider_id: str = "auto",
+    model: str | None = None,
+    custom_command: str | None = None,
+) -> dict[str, Any]:
+    clean_msg = str(message or "").strip()
+    if not clean_msg:
+        raise NotebookError(400, "'message' alanı boş olamaz.")
+
+    started = time.monotonic()
+    with _nb_lock:
+        nb = _load_raw_unlocked(notebooks_dir, nb_id)
+        title = str(nb.get("title") or "Çalışma Defteri")
+        context = _combine_sources(nb)
+        recent_chat = [m for m in (nb.get("chat") or []) if isinstance(m, dict)][-12:]
+
+    history_lines: list[str] = []
+    for m in recent_chat:
+        role_label = "Öğrenci" if m.get("role") == "user" else "Asistan"
+        history_lines.append(f"{role_label}: {str(m.get('text') or '').strip()}")
+    history_block = ("\nÖNCEKİ SOHBET:\n" + "\n".join(history_lines) + "\n") if history_lines else ""
+
+    prompt = f"""Sen KodLab'ın NotebookLM tarzı kaynak tabanlı çalışma asistanısın.
+Defter Başlığı: {title}
+
+KURALLAR:
+- Yalnızca aşağıdaki DEFTER KAYNAKLARI içindeki bilgilere dayanarak yanıt ver.
+- Yanıtı doğal, sade ve anlaşılır Türkçe ile yaz. Markdown kullanabilirsin.
+- Mümkün olduğunda hangi kaynağa dayandığını kısaca belirt (ör. [Kaynak Adı]).
+- Sorunun cevabı kaynaklarda yoksa bunu açıkça söyle ve tahmin yürütme.
+
+DEFTER KAYNAKLARI:
+<<<
+{context}
+>>>
+{history_block}
+ÖĞRENCİNİN SORUSU:
+{clean_msg}
+"""
+    user_ts = _now_iso()
+    res = providers.call_provider(provider_id, prompt, model=model, custom_command=custom_command,
+                                  timeout=providers.COACH_TIMEOUT)
+    provider_used = res.get("provider_used") or provider_id
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+    if not res.get("ok"):
+        raise NotebookError(502, res.get("error") or "Defter sohbeti yanıt veremedi.",
+                            {"provider_used": provider_used, "elapsed_ms": elapsed_ms})
+
+    reply = str(res["text"]).strip()
+    reply_ts = _now_iso()
+    with _nb_lock:
+        latest = _load_raw_unlocked(notebooks_dir, nb_id)
+        chat_list = [_clean_chat_msg(m) for m in (latest.get("chat") or []) if isinstance(m, dict)]
+        chat_list.append({"role": "user", "text": clean_msg, "ts": user_ts})
+        chat_list.append({"role": "assistant", "text": reply, "provider_used": provider_used, "ts": reply_ts})
+        if len(chat_list) > MAX_CHAT_MESSAGES:
+            chat_list = chat_list[-MAX_CHAT_MESSAGES:]
+        latest["chat"] = chat_list
+        latest["updated_at"] = reply_ts
+        _save_raw_unlocked(notebooks_dir, latest)
+
+    return {
+        "ok": True,
+        "reply": reply,
+        "provider_used": provider_used,
+        "elapsed_ms": elapsed_ms,
+        "chat": chat_list,
+    }
+
+
+def generate_pack_from_notebook(
+    notebooks_dir: Path,
+    nb_id: str,
+    packs_dir: Path,
+    provider_id: str = "auto",
+    question_mode: str = "mixed",
+    num_questions: int = 5,
+    difficulty: str = "karışık",
+    title: str | None = None,
+    focus_topics: str | None = None,
+    model: str | None = None,
+    custom_command: str | None = None,
+) -> dict[str, Any]:
+    with _nb_lock:
+        nb = _load_raw_unlocked(notebooks_dir, nb_id)
+        nb_title = str(nb.get("title") or "Çalışma Defteri")
+        combined = _combine_sources(nb)
+
+    pack_title = (str(title).strip() if title else "") or f"{nb_title} Sınav Paketi"
+    res = providers.generate_exam_pack(
+        provider_id=provider_id,
+        source_text=combined,
+        source_filename=f"{_slugify(nb_title, 32)}.md",
+        num_questions=num_questions,
+        difficulty=difficulty,
+        title=pack_title,
+        focus_topics=(str(focus_topics).strip() or None) if focus_topics else None,
+        model=model,
+        custom_command=custom_command,
+        packs_dir=packs_dir,
+        question_mode=question_mode,
+    )
+    return res
+
+
+# --------------------------------------------------------------------------- Google NotebookLM Cloud bridge
+
+def _cloud_http_error(status: int, raw: bytes) -> str:
+    detail = ""
+    try:
+        payload = json.loads(raw.decode("utf-8", errors="replace"))
+        if isinstance(payload, dict):
+            err = payload.get("error")
+            if isinstance(err, dict):
+                detail = str(err.get("message") or "")
+            elif isinstance(err, str):
+                detail = err
+    except (json.JSONDecodeError, ValueError):
+        detail = raw.decode("utf-8", errors="replace").strip()[:220]
+    if status == 401:
+        return "Google Cloud OAuth belirteci geçersiz veya süresi dolmuş. Yeniden giriş yap."
+    if status == 403:
+        return (f"Bu projede NotebookLM Enterprise (Discovery Engine) erişim izni yok."
+                f"{(' (' + detail[:160] + ')') if detail else ''}")
+    if status == 404:
+        return "Proje veya NotebookLM Enterprise uç noktası bulunamadı. Proje kimliğini kontrol et."
+    return f"NotebookLM Enterprise API hatası (HTTP {status}). {detail[:200]}".strip()
+
+
+def _cloud_get_json(url: str, token: str, project: str | None) -> tuple[dict[str, Any] | None, str | None]:
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/json",
+        "User-Agent": HTTP_USER_AGENT,
+    }
+    if project:
+        headers["x-goog-user-project"] = project
+    req = urllib.request.Request(url, method="GET", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=CLOUD_TIMEOUT) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        try:
+            err_raw = exc.read()
+        except OSError:
+            err_raw = b""
+        return None, _cloud_http_error(exc.code, err_raw)
+    except urllib.error.URLError as exc:
+        reason = exc.reason
+        if isinstance(reason, TimeoutError) or "timed out" in str(reason).lower():
+            return None, "Google Discovery Engine zaman aşımına uğradı."
+        return None, f"Google Discovery Engine sunucusuna bağlanılamadı: {reason}"
+    except TimeoutError:
+        return None, "Google Discovery Engine zaman aşımına uğradı."
+    except OSError as exc:
+        return None, f"Ağ hatası: {exc}"
+    try:
+        data = json.loads(raw.decode("utf-8", errors="replace"))
+    except (json.JSONDecodeError, ValueError):
+        return None, "Discovery Engine geçersiz JSON yanıtı döndü."
+    if not isinstance(data, dict):
+        return None, "Discovery Engine beklenmeyen yanıt biçimi döndü."
+    return data, None
+
+
+def list_cloud_notebooks() -> dict[str, Any]:
+    """Query Google NotebookLM Enterprise Discovery Engine if credentials are configured."""
+    token, project, _source = credentials.get_gcloud_token_and_project()
+    if not project and not token:
+        return {
+            "ok": True,
+            "connected": False,
+            "project": "",
+            "notebooks": [],
+            "reason": "Google Cloud proje kimliği ve OAuth erişim belirteci yapılandırılmamış.",
+            "setup_steps": list(NOTEBOOKLM_SETUP_STEPS),
+        }
+    if not project:
+        return {
+            "ok": True,
+            "connected": False,
+            "project": "",
+            "notebooks": [],
+            "reason": "Google Cloud proje kimliği (google_cloud_project) tanımlı değil.",
+            "setup_steps": list(NOTEBOOKLM_SETUP_STEPS),
+        }
+    if not token:
+        return {
+            "ok": True,
+            "connected": False,
+            "project": project,
+            "notebooks": [],
+            "reason": "OAuth erişim belirteci bulunamadı (gcloud oturumu kapalı ve belirteç kayıtlı değil).",
+            "setup_steps": list(NOTEBOOKLM_SETUP_STEPS),
+        }
+
+    url = f"{DISCOVERY_ENGINE_BASE}/projects/{urllib.parse.quote(project, safe='')}/locations/global/notebooks"
+    data, err = _cloud_get_json(url, token, project)
+    if err or data is None:
+        return {
+            "ok": True,
+            "connected": False,
+            "project": project,
+            "notebooks": [],
+            "reason": err or "NotebookLM Enterprise listesi alınamadı.",
+            "setup_steps": list(NOTEBOOKLM_SETUP_STEPS),
+        }
+
+    raw_nbs = data.get("notebooks") or []
+    items: list[dict[str, Any]] = []
+    for item in raw_nbs:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "")
+        nb_id = str(item.get("notebookId") or (name.rsplit("/", 1)[-1] if name else ""))
+        meta = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+        sources = item.get("sources") if isinstance(item.get("sources"), list) else []
+        items.append({
+            "name": name,
+            "id": nb_id,
+            "title": str(item.get("title") or nb_id or "Adsız Defter"),
+            "emoji": str(item.get("emoji") or ""),
+            "source_count": len(sources),
+            "updated_at": str(meta.get("updateTime") or item.get("updateTime") or ""),
+        })
+    return {
+        "ok": True,
+        "connected": True,
+        "project": project,
+        "notebooks": items,
+        "reason": "",
+        "setup_steps": list(NOTEBOOKLM_SETUP_STEPS),
+    }
+
+
+def _format_cloud_sources(cloud_data: dict[str, Any], cloud_name: str) -> list[tuple[str, str]]:
+    """Extract (source_name, source_text) pairs from a Discovery Engine notebook payload."""
+    pairs: list[tuple[str, str]] = []
+    sources = cloud_data.get("sources")
+    if isinstance(sources, list):
+        for idx, src in enumerate(sources, 1):
+            if not isinstance(src, dict):
+                continue
+            s_title = str(src.get("title") or src.get("displayName") or f"Bulut Kaynağı #{idx}").strip()
+            lines = [f"Kaynak: {s_title}"]
+            for key in ("sourceId", "name"):
+                if src.get(key):
+                    lines.append(f"Kimlik: {src[key]}")
+            meta = src.get("metadata") if isinstance(src.get("metadata"), dict) else {}
+            settings = src.get("settings") if isinstance(src.get("settings"), dict) else {}
+            for label, val in (
+                ("Durum", settings.get("status") or src.get("status")),
+                ("URL", meta.get("webContent", {}).get("url") if isinstance(meta.get("webContent"), dict) else None),
+                ("Kelime Sayısı", meta.get("wordCount")),
+                ("Güncelleme", meta.get("updateTime")),
+            ):
+                if val:
+                    lines.append(f"{label}: {val}")
+            # Include inline text/content if the API payload provides any.
+            for text_key in ("text", "content", "summary", "snippet"):
+                val = src.get(text_key) or meta.get(text_key)
+                if isinstance(val, str) and val.strip():
+                    lines.append("")
+                    lines.append(val.strip())
+                    break
+            pairs.append((s_title, "\n".join(lines)))
+
+    if not pairs:
+        title = str(cloud_data.get("title") or cloud_name)
+        summary_lines = [
+            f"# {title}",
+            f"Kaynak: Google NotebookLM Enterprise ({cloud_name})",
+            "",
+            "Bu bulut defterinde metin içeriği doğrudan API üzerinden dönmedi; "
+            "ek ders notlarını 'Kaynak Ekle' ile bu deftere ekleyebilirsin.",
+        ]
+        pairs.append((f"{title} (Bulut Özeti)", "\n".join(summary_lines)))
+    return pairs
+
+
+def import_notebooklm(notebooks_dir: Path, body: dict[str, Any]) -> dict[str, Any]:
+    """Create a Study Notebook from pasted NotebookLM exported text or a Cloud notebook resource."""
+    if not isinstance(body, dict):
+        raise NotebookError(400, "Geçersiz istek gövdesi.")
+
+    exported_text = str(body.get("exported_text") or "").strip()
+    cloud_name = str(body.get("cloud_notebook_name") or "").strip()
+    explicit_title = str(body.get("title") or "").strip()
+
+    if exported_text:
+        nb_title = explicit_title or "NotebookLM İçe Aktarımı"
+        nb = create_notebook(notebooks_dir, nb_title, "NotebookLM metin dışa aktarımından oluşturuldu.")
+        now = _now_iso()
+        src_text = exported_text[:MAX_SOURCE_TEXT_CHARS]
+        src_obj = {
+            "id": f"src_{secrets.token_hex(4)}",
+            "name": (explicit_title or "NotebookLM Dışa Aktarımı")[:160],
+            "kind": "notebooklm",
+            "text": src_text,
+            "chars": len(src_text),
+            "preview": _make_preview(src_text),
+            "added_at": now,
+        }
+        with _nb_lock:
+            raw_nb = _load_raw_unlocked(notebooks_dir, nb["id"])
+            raw_nb["sources"].append(src_obj)
+            raw_nb["updated_at"] = now
+            _save_raw_unlocked(notebooks_dir, raw_nb)
+            return notebook_public_view(raw_nb)
+
+    if cloud_name:
+        token, project, _source = credentials.get_gcloud_token_and_project()
+        if not token:
+            raise NotebookError(400, "Google Cloud OAuth erişim belirteci bulunamadı. Önce Ayarlar'dan bağlan.")
+        resource = cloud_name.lstrip("/")
+        if SIMPLE_ID_RE.match(resource) and project:
+            resource = f"projects/{project}/locations/global/notebooks/{resource}"
+        if not CLOUD_NAME_RE.match(resource):
+            raise NotebookError(400, "Geçersiz 'cloud_notebook_name' biçimi.")
+        # Extract project from resource if local project isn't set.
+        res_project = project or resource.split("/")[1]
+        url = f"{DISCOVERY_ENGINE_BASE}/{resource}"
+        data, err = _cloud_get_json(url, token, res_project)
+        if err or data is None:
+            raise NotebookError(502, err or "Bulut defteri okunamadı.")
+
+        nb_title = explicit_title or str(data.get("title") or resource.rsplit("/", 1)[-1])
+        nb = create_notebook(notebooks_dir, nb_title, f"Google NotebookLM Enterprise içe aktarımı ({resource}).")
+        source_pairs = _format_cloud_sources(data, resource)
+        now = _now_iso()
+        with _nb_lock:
+            raw_nb = _load_raw_unlocked(notebooks_dir, nb["id"])
+            for s_name, s_text in source_pairs:
+                clipped = s_text[:MAX_SOURCE_TEXT_CHARS]
+                raw_nb["sources"].append({
+                    "id": f"src_{secrets.token_hex(4)}",
+                    "name": s_name[:160],
+                    "kind": "notebooklm",
+                    "text": clipped,
+                    "chars": len(clipped),
+                    "preview": _make_preview(clipped),
+                    "added_at": now,
+                })
+            raw_nb["updated_at"] = now
+            _save_raw_unlocked(notebooks_dir, raw_nb)
+            return notebook_public_view(raw_nb)
+
+    raise NotebookError(400, "İçe aktarmak için 'exported_text' veya 'cloud_notebook_name' gerekli.")

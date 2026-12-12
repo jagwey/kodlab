@@ -13,8 +13,15 @@ SERVICE_FILE="$SYSTEMD_USER_DIR/kodlab.service"
 APPS_DIR="$HOME/.local/share/applications"
 DESKTOP_FILE="$APPS_DIR/kodlab.desktop"
 
+DESKTOP_APP="$SCRIPT_DIR/kodlab_desktop.py"
+
 if [[ ! -f "$ICON_SRC" ]]; then
   echo "Hata: İkon dosyası bulunamadı: $ICON_SRC" >&2
+  exit 1
+fi
+
+if [[ ! -f "$DESKTOP_APP" ]]; then
+  echo "Hata: Masaüstü başlatıcısı bulunamadı: $DESKTOP_APP" >&2
   exit 1
 fi
 
@@ -103,12 +110,15 @@ cat > "$DESKTOP_FILE" <<EOF
 Version=1.0
 Type=Application
 Name=KodLab
-Comment=Yerel Python Sınav IDE & AI Test Üretici
+GenericName=Python Sınav IDE & AI Test Stüdyosu
+Comment=Yerel AI Destekli Test Stüdyosu ve Python Sınav IDE
 Icon=kodlab
 Categories=Development;Education;IDE;
-Exec=bash -c 'systemctl --user start kodlab.service 2>/dev/null || true; sleep 0.3; if ! curl -sf http://127.0.0.1:8765/api/health >/dev/null 2>&1; then nohup "$SCRIPT_DIR/start_kodlab.sh" --no-open >/tmp/kodlab.log 2>&1 & sleep 0.6; fi; xdg-open http://127.0.0.1:8765'
+Keywords=python;exam;quiz;ide;ai;kodlab;
+Exec=/usr/bin/python3 "$DESKTOP_APP"
 Terminal=false
 StartupNotify=true
+StartupWMClass=io.github.jagwey.KodLab
 EOF
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -116,4 +126,4 @@ if command -v update-desktop-database >/dev/null 2>&1; then
 fi
 echo "[3/3] Masaüstü kısayolu oluşturuldu: $DESKTOP_FILE"
 echo ""
-echo "Kurulum tamamlandı. Uygulama menüsünden 'KodLab' aratabilir veya http://127.0.0.1:8765 adresini açabilirsiniz."
+echo "Kurulum tamamlandı. Uygulama menüsünden 'KodLab' aratarak yerel masaüstü penceresini açabilir veya http://127.0.0.1:8765 adresine bağlanabilirsiniz."

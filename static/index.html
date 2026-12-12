@@ -49,6 +49,12 @@
     <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></symbol>
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="4" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="13" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-notebook" viewBox="0 0 24 24"><rect x="5" y="3.5" width="14" height="17" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 3.5v17M12 8h4M12 11.5h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.2 1.2M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-cards" viewBox="0 0 24 24"><rect x="3.5" y="7" width="13" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 4h10.5a2 2 0 0 1 2 2v10.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7.5 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.6 4.5 4.5 0 0 0 7.5 18.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3.5 9.5a12 12 0 0 1 17 0M6.5 12.8a7.5 7.5 0 0 1 11 0M9.6 16a3.2 3.2 0 0 1 4.8 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="19" r="1.2" fill="currentColor"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-7.5-6 16-2.6-6.6L4 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
   </svg>
 
   <div id="app" class="app">
@@ -84,6 +90,11 @@
           <span class="brand-sub">Red Moon <span id="appVersion"></span></span>
         </span>
       </button>
+
+      <nav class="view-nav" aria-label="Görünüm">
+        <button id="navStudioBtn" class="nav-pill" type="button" aria-pressed="true"><svg class="icon"><use href="#i-flask"/></svg><span class="lbl">Stüdyo</span></button>
+        <button id="navNotebooksBtn" class="nav-pill" type="button" aria-pressed="false"><svg class="icon"><use href="#i-notebook"/></svg><span class="lbl">Çalışma Defterleri</span><span id="navNotebooksCount" class="nav-count mono">0</span></button>
+      </nav>
 
       <span class="topbar-spacer"></span>
 
@@ -491,6 +502,276 @@
         </section>
       </div>
     </main>
+    <!-- ============================ VIEW 4 · NOTEBOOKS ============================ -->
+    <main id="notebooksView" class="view notebooks-view" aria-label="Çalışma Defterleri" hidden>
+      <div class="nb-shell">
+        <aside class="nb-rail" aria-label="Defter listesi">
+          <div class="nb-rail-head">
+            <h2><svg class="icon accent"><use href="#i-notebook"/></svg>Defterlerim <span id="nbListCount" class="count-chip mono">0</span></h2>
+          </div>
+          <div class="nb-rail-actions">
+            <button id="nbNewBtn" class="btn btn-primary btn-sm" type="button"><svg class="icon"><use href="#i-plus"/></svg>Yeni Defter</button>
+            <button id="nbImportNlmBtn" class="btn btn-secondary btn-sm" type="button" title="Google NotebookLM defterlerini içe aktar"><svg class="icon"><use href="#i-cloud"/></svg>NotebookLM</button>
+          </div>
+          <form id="nbNewForm" class="nb-new-form" hidden>
+            <input id="nbNewTitle" class="input" type="text" maxlength="120" placeholder="Defter başlığı (ör. Algoritmalar Vize)" required>
+            <input id="nbNewDesc" class="input" type="text" maxlength="240" placeholder="Kısa açıklama (isteğe bağlı)">
+            <div class="nb-new-form-actions">
+              <button id="nbNewCancelBtn" class="btn btn-ghost btn-sm" type="button">Vazgeç</button>
+              <button id="nbNewCreateBtn" class="btn btn-primary btn-sm" type="submit">Oluştur</button>
+            </div>
+          </form>
+          <div id="nbList" class="nb-list" role="list">
+            <div class="muted small nb-list-placeholder">Defterler yükleniyor…</div>
+          </div>
+        </aside>
+
+        <section class="nb-main" aria-label="Defter çalışma alanı">
+          <div id="nbEmpty" class="nb-empty-state">
+            <svg class="empty-moon" viewBox="0 0 40 40" aria-hidden="true"><use href="#i-notebook"/></svg>
+            <h2>Çalışma Defterleri</h2>
+            <p class="muted">Ders notlarını, PDF'lerini ve web linklerini tek defterde topla; AI çalışma rehberi, flashcard, kaynakla sohbet ve sınav paketi üret.</p>
+            <div class="nb-empty-actions">
+              <button id="nbEmptyNewBtn" class="btn btn-primary" type="button"><svg class="icon"><use href="#i-plus"/></svg>İlk Defteri Oluştur</button>
+              <button id="nbEmptyNlmBtn" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-cloud"/></svg>Google NotebookLM İçe Aktar</button>
+            </div>
+          </div>
+
+          <div id="nbDetail" class="nb-detail" hidden>
+            <header class="nb-detail-head">
+              <div class="nb-detail-title-wrap">
+                <h1 id="nbTitle" class="nb-title"></h1>
+                <p id="nbDesc" class="muted small nb-desc"></p>
+                <div id="nbMeta" class="badges"></div>
+              </div>
+              <div class="nb-detail-actions">
+                <button id="nbGeneratePackBtn" class="btn btn-primary btn-sm" type="button"><svg class="icon"><use href="#i-spark"/></svg>Bu Defterden Test Üret</button>
+                <button id="nbDeleteBtn" class="icon-btn danger-hover" type="button" title="Defteri sil" aria-label="Defteri sil"><svg class="icon"><use href="#i-trash"/></svg></button>
+              </div>
+            </header>
+
+            <div class="nb-tabs" role="tablist" aria-label="Defter sekmeleri">
+              <button id="nbTabSources" class="nb-tab active" type="button" role="tab" aria-selected="true" data-nb-tab="sources">
+                <svg class="icon"><use href="#i-layers"/></svg>Kaynaklar<span id="nbTabSourcesCount" class="nb-tab-count mono">0</span>
+              </button>
+              <button id="nbTabGuide" class="nb-tab" type="button" role="tab" aria-selected="false" data-nb-tab="guide">
+                <svg class="icon"><use href="#i-book"/></svg>Çalışma Rehberi
+              </button>
+              <button id="nbTabFlashcards" class="nb-tab" type="button" role="tab" aria-selected="false" data-nb-tab="flashcards">
+                <svg class="icon"><use href="#i-cards"/></svg>Flashcard<span id="nbTabFlashcardsCount" class="nb-tab-count mono">0</span>
+              </button>
+              <button id="nbTabChat" class="nb-tab" type="button" role="tab" aria-selected="false" data-nb-tab="chat">
+                <svg class="icon"><use href="#i-chat"/></svg>Kaynakla Sohbet<span id="nbTabChatCount" class="nb-tab-count mono">0</span>
+              </button>
+            </div>
+
+            <div class="nb-panels">
+              <!-- Tab 1: Sources -->
+              <section id="nbPanelSources" class="nb-panel" role="tabpanel" aria-labelledby="nbTabSources">
+                <div id="nbPackBox" class="card nb-pack-box">
+                  <div class="nb-pack-box-head">
+                    <h3><svg class="icon accent"><use href="#i-spark"/></svg>Bu Defterden Test Üret</h3>
+                    <span class="muted small">Tüm kaynaklar birleştirilip interaktif sınav paketine dönüştürülür.</span>
+                  </div>
+                  <div class="nb-pack-controls">
+                    <label class="field">
+                      <span class="field-label">Soru Tipi</span>
+                      <select id="nbPackMode" class="input">
+                        <option value="mixed">Karışık (MCQ + Kod)</option>
+                        <option value="mcq">Çoktan Seçmeli</option>
+                        <option value="code">Kod Yazmalı</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Soru Sayısı</span>
+                      <select id="nbPackCount" class="input">
+                        <option value="3">3 soru</option>
+                        <option value="5" selected>5 soru</option>
+                        <option value="8">8 soru</option>
+                        <option value="10">10 soru</option>
+                      </select>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Zorluk</span>
+                      <select id="nbPackDiff" class="input">
+                        <option value="karışık">Karışık</option>
+                        <option value="kolay">Kolay</option>
+                        <option value="orta">Orta</option>
+                        <option value="zor">Zor</option>
+                      </select>
+                    </label>
+                    <label class="field nb-pack-focus-field">
+                      <span class="field-label">Odak Konular (isteğe bağlı)</span>
+                      <input id="nbPackFocus" class="input" type="text" maxlength="200" placeholder="ör. ağaçlar, karmaşıklık">
+                    </label>
+                    <button id="nbPackGenBtn" class="btn btn-primary" type="button"><svg class="icon"><use href="#i-spark"/></svg>Test Üret &amp; Başla</button>
+                  </div>
+                  <div id="nbPackLoading" class="gen-loading nb-inline-loading" hidden>
+                    <div class="moon-loader" aria-hidden="true"><span></span></div>
+                    <div class="gen-loading-text">
+                      <strong>Defterden test hazırlanıyor <span id="nbPackElapsed" class="mono">0:00</span></strong>
+                      <p class="muted small">AI kaynakları okuyup soruları üretiyor…</p>
+                    </div>
+                    <button id="nbPackCancelBtn" class="btn btn-ghost btn-sm" type="button"><svg class="icon"><use href="#i-close"/></svg>İptal</button>
+                  </div>
+                  <div id="nbPackError" class="callout callout-error" hidden></div>
+                </div>
+
+                <div class="nb-add-grid">
+                  <div class="card nb-add-card">
+                    <h3><svg class="icon"><use href="#i-upload"/></svg>Dosya &amp; URL Ekle</h3>
+                    <div id="nbDropZone" class="drop-zone nb-drop-zone" tabindex="0" role="button" aria-label="Kaynak dosyaları seç veya sürükle bırak">
+                      <svg class="icon icon-lg"><use href="#i-upload"/></svg>
+                      <div>
+                        <strong>Birden fazla dosya bırak</strong> ya da <span class="link">seç</span>
+                        <div class="muted small">.pdf .py .md .txt .ipynb .json .csv</div>
+                      </div>
+                      <input id="nbFileInput" type="file" multiple accept=".pdf,.py,.md,.txt,.ipynb,.json,.csv,text/*,application/pdf" hidden>
+                    </div>
+                    <form id="nbUrlForm" class="nb-url-row">
+                      <input id="nbUrlInput" class="input" type="url" placeholder="https://… ders sayfası veya doküman bağlantısı" required>
+                      <button id="nbUrlAddBtn" class="btn btn-secondary" type="submit"><svg class="icon"><use href="#i-link"/></svg>Ekle</button>
+                    </form>
+                    <div class="preset-row">
+                      <span class="field-label"><svg class="icon dim"><use href="#i-book"/></svg>Hazır Ders Notlarından Hızlı Ekle</span>
+                      <div id="nbPresetList" class="preset-list"><span class="muted small">Yükleniyor…</span></div>
+                    </div>
+                  </div>
+
+                  <form id="nbTextForm" class="card nb-add-card">
+                    <h3><svg class="icon"><use href="#i-file"/></svg>Metin / Not Yapıştır</h3>
+                    <input id="nbTextName" class="input" type="text" maxlength="120" placeholder="Kaynak adı (ör. Hafta 4 Özet)">
+                    <textarea id="nbTextInput" class="input mono nb-text-input" rows="5" spellcheck="false" placeholder="Ders notu, slayt metni ya da kod parçacığı yapıştır…"></textarea>
+                    <div class="nb-text-actions">
+                      <span class="bar-spacer"></span>
+                      <button id="nbTextAddBtn" class="btn btn-secondary btn-sm" type="submit"><svg class="icon"><use href="#i-plus"/></svg>Kaynak Ekle</button>
+                    </div>
+                  </form>
+                </div>
+
+                <div class="nb-sources-wrap">
+                  <div class="nb-section-head">
+                    <h3 class="section-label">Defter Kaynakları</h3>
+                    <span id="nbSourcesSummary" class="muted small mono"></span>
+                  </div>
+                  <div id="nbSourcesList" class="nb-sources-list"></div>
+                </div>
+              </section>
+
+              <!-- Tab 2: Study Guide -->
+              <section id="nbPanelGuide" class="nb-panel" role="tabpanel" aria-labelledby="nbTabGuide" hidden>
+                <div class="nb-panel-toolbar">
+                  <button id="nbGuideGenBtn" class="btn btn-primary btn-sm" type="button"><svg class="icon"><use href="#i-spark"/></svg>Çalışma Rehberi Oluştur</button>
+                  <button id="nbGuideCopyBtn" class="btn btn-ghost btn-sm" type="button" disabled><svg class="icon"><use href="#i-copy"/></svg>Kopyala</button>
+                  <span class="bar-spacer"></span>
+                  <span id="nbGuideMeta" class="muted small mono"></span>
+                </div>
+                <div id="nbGuideError" class="callout callout-error" hidden></div>
+                <div id="nbGuideLoading" class="gen-loading nb-inline-loading" hidden>
+                  <div class="moon-loader" aria-hidden="true"><span></span></div>
+                  <div class="gen-loading-text">
+                    <strong>Çalışma rehberi hazırlanıyor <span id="nbGuideElapsed" class="mono">0:00</span></strong>
+                    <p class="muted small">Kaynaklar sentezlenip kavram haritası, özet ve sınav ipuçları çıkarılıyor…</p>
+                  </div>
+                </div>
+                <div id="nbGuideEmpty" class="nb-panel-empty">
+                  <svg class="icon icon-lg dim"><use href="#i-book"/></svg>
+                  <p>Bu defter için henüz çalışma rehberi üretilmedi. Kaynak ekledikten sonra <strong>Çalışma Rehberi Oluştur</strong>'a bas.</p>
+                </div>
+                <article id="nbGuideBody" class="card nb-guide-body md md-doc" hidden></article>
+              </section>
+
+              <!-- Tab 3: Flashcards -->
+              <section id="nbPanelFlashcards" class="nb-panel" role="tabpanel" aria-labelledby="nbTabFlashcards" hidden>
+                <div class="nb-panel-toolbar">
+                  <label class="nb-inline-field">
+                    <span class="muted small">Kart sayısı</span>
+                    <select id="nbFcCount" class="input nb-compact-select">
+                      <option value="6">6</option>
+                      <option value="8" selected>8</option>
+                      <option value="12">12</option>
+                      <option value="16">16</option>
+                    </select>
+                  </label>
+                  <button id="nbFcGenBtn" class="btn btn-primary btn-sm" type="button"><svg class="icon"><use href="#i-spark"/></svg>Flashcard Üret</button>
+                  <button id="nbFcFilterBtn" class="btn btn-ghost btn-sm" type="button" aria-pressed="false"><svg class="icon"><use href="#i-target"/></svg>Sadece Tekrar</button>
+                  <span class="bar-spacer"></span>
+                  <span id="nbFcMeta" class="muted small mono"></span>
+                </div>
+                <div id="nbFcError" class="callout callout-error" hidden></div>
+                <div id="nbFcLoading" class="gen-loading nb-inline-loading" hidden>
+                  <div class="moon-loader" aria-hidden="true"><span></span></div>
+                  <div class="gen-loading-text">
+                    <strong>Flashcard destesi üretiliyor <span id="nbFcElapsed" class="mono">0:00</span></strong>
+                    <p class="muted small">Kaynaklardan kavram &amp; soru-cevap kartları çıkarılıyor…</p>
+                  </div>
+                </div>
+                <div id="nbFcProgressWrap" class="nb-fc-progress" hidden>
+                  <span id="nbFcMasteryText" class="mono small">0 / 0 öğrenildi</span>
+                  <div class="score-bar"><span id="nbFcMasteryBar"></span></div>
+                </div>
+                <div id="nbFcEmpty" class="nb-panel-empty">
+                  <svg class="icon icon-lg dim"><use href="#i-cards"/></svg>
+                  <p>Henüz flashcard yok. Kaynaklarını ekleyip <strong>Flashcard Üret</strong>'e tıkla.</p>
+                </div>
+                <div id="nbFcDeck" class="fc-deck" hidden>
+                  <div class="fc-meta-row">
+                    <span id="nbFcTopic" class="tag tag-violet"></span>
+                    <span id="nbFcStatusTag" class="tag"></span>
+                    <span class="bar-spacer"></span>
+                    <span id="nbFcCounter" class="mono small muted">1 / 1</span>
+                  </div>
+                  <div id="nbFcCard" class="fc-card" tabindex="0" role="button" aria-label="Kartı çevir">
+                    <div class="fc-inner">
+                      <div class="fc-face fc-front">
+                        <span class="fc-face-label">Soru / Kavram</span>
+                        <div id="nbFcFront" class="fc-face-body md"></div>
+                        <span class="fc-flip-hint muted small">Çevirmek için tıkla veya <kbd>Boşluk</kbd> tuşuna bas</span>
+                      </div>
+                      <div class="fc-face fc-back">
+                        <span class="fc-face-label">Cevap / Açıklama</span>
+                        <div id="nbFcBack" class="fc-face-body md"></div>
+                        <span class="fc-flip-hint muted small">Ön yüze dönmek için tıkla veya <kbd>Boşluk</kbd></span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="fc-controls">
+                    <button id="nbFcPrevBtn" class="btn btn-ghost" type="button"><svg class="icon"><use href="#i-left"/></svg>Önceki</button>
+                    <div class="fc-grade-btns">
+                      <button id="nbFcRetryBtn" class="btn btn-outline-danger" type="button"><svg class="icon"><use href="#i-reset"/></svg>Tekrar Et</button>
+                      <button id="nbFcMasterBtn" class="btn btn-emerald" type="button"><svg class="icon"><use href="#i-check"/></svg>Biliyorum</button>
+                    </div>
+                    <button id="nbFcNextBtn" class="btn btn-ghost" type="button">Sonraki<svg class="icon"><use href="#i-right"/></svg></button>
+                  </div>
+                  <div id="nbFcDots" class="fc-dots" aria-label="Kartlar"></div>
+                  <p class="muted small fc-keys">Kısayollar: <kbd>Boşluk</kbd> çevir · <kbd>←</kbd>/<kbd>→</kbd> önceki/sonraki</p>
+                </div>
+              </section>
+
+              <!-- Tab 4: Source-Grounded Chat -->
+              <section id="nbPanelChat" class="nb-panel nb-panel-chat" role="tabpanel" aria-labelledby="nbTabChat" hidden>
+                <div id="nbChatStarters" class="nb-chat-starters">
+                  <button class="chip" type="button" data-nb-prompt="Bu kaynaklardaki en kritik kavramları madde madde özetle.">Ana kavramları özetle</button>
+                  <button class="chip" type="button" data-nb-prompt="Sınavda öğrenciler bu konularda en çok nerede hata yapar? Tuzakları sırala.">Sınav tuzakları neler?</button>
+                  <button class="chip" type="button" data-nb-prompt="Kaynaklara göre bana 3 adet kısa sınav sorusu sor, cevaplarını en sona gizle.">Bana 3 soru sor</button>
+                  <button class="chip" type="button" data-nb-prompt="Zor kısımları somut ve akılda kalıcı örneklerle açıkla.">Örneklerle açıkla</button>
+                </div>
+                <div id="nbChatMessages" class="nb-chat-messages">
+                  <div id="nbChatEmpty" class="nb-panel-empty">
+                    <svg class="icon icon-lg dim"><use href="#i-chat"/></svg>
+                    <p>Defterdeki kaynaklara dayanarak soru sorabilir, özet veya sınav pratiği isteyebilirsin.</p>
+                  </div>
+                </div>
+                <form id="nbChatForm" class="nb-chat-form">
+                  <textarea id="nbChatInput" class="input nb-chat-input" rows="2" placeholder="Kaynaklara bir soru sor… (Enter: gönder, Shift+Enter: yeni satır)"></textarea>
+                  <button id="nbChatSendBtn" class="btn btn-primary" type="submit"><svg class="icon"><use href="#i-send"/></svg>Gönder</button>
+                </form>
+              </section>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
   </div>
 
 
@@ -499,8 +780,8 @@
     <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="providersTitle">
       <header class="modal-head">
         <div>
-          <h2 id="providersTitle"><svg class="icon accent"><use href="#i-plug"/></svg>AI Bağlantıları</h2>
-          <p class="muted small">KodLab bilgisayarındaki AI komut satırı araçlarını kullanır. API anahtarı istemez.</p>
+          <h2 id="providersTitle"><svg class="icon accent"><use href="#i-plug"/></svg>AI Bağlantıları &amp; Ayarlar</h2>
+          <p class="muted small">Yerel AI CLI araçları (Claude, Gemini, Codex, Antigravity) veya doğrudan API anahtarları ile çalışır.</p>
         </div>
         <div class="head-actions">
           <button id="providersRefreshBtn" class="btn btn-sm btn-ghost" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Yenile</button>
@@ -517,6 +798,81 @@
           <div class="muted small">Durum kontrol ediliyor…</div>
         </div>
 
+        <!-- API Credentials & Cloud -->
+        <form id="credentialsForm" class="provider-card creds-card" autocomplete="off">
+          <div class="provider-card-head">
+            <strong><svg class="icon accent"><use href="#i-key"/></svg>API Anahtarları &amp; Bulut</strong>
+            <span id="credsGcloudBadge" class="tag tag-muted">gcloud kontrol…</span>
+          </div>
+          <p class="muted small">Anahtarlar yalnızca bu bilgisayarda (<code class="inline-code">~/.config/kodlab/credentials.json</code>, 600 izniyle) saklanır. Boş bıraktığın alan değişmez.</p>
+          <div class="creds-grid">
+            <div class="cred-row">
+              <div class="field-label">
+                <label for="credGeminiKey">Gemini API Key (AI Studio)</label>
+                <span class="bar-spacer"></span>
+                <span id="credGeminiStatus" class="tag tag-muted">Ayarlanmadı</span>
+              </div>
+              <div class="cred-input-wrap">
+                <input id="credGeminiKey" class="input mono" type="password" placeholder="AIza…" autocomplete="new-password" spellcheck="false">
+                <button id="credGeminiClear" class="btn btn-sm btn-ghost" type="button" hidden>Sil</button>
+              </div>
+            </div>
+
+            <div class="cred-row">
+              <div class="field-label">
+                <label for="credAnthropicKey">Claude API Key (Anthropic)</label>
+                <span class="bar-spacer"></span>
+                <span id="credAnthropicStatus" class="tag tag-muted">Ayarlanmadı</span>
+              </div>
+              <div class="cred-input-wrap">
+                <input id="credAnthropicKey" class="input mono" type="password" placeholder="sk-ant-…" autocomplete="new-password" spellcheck="false">
+                <button id="credAnthropicClear" class="btn btn-sm btn-ghost" type="button" hidden>Sil</button>
+              </div>
+            </div>
+
+            <div class="cred-row">
+              <div class="field-label">
+                <label for="credOpenaiKey">OpenAI API Key <span class="muted small">(isteğe bağlı)</span></label>
+                <span class="bar-spacer"></span>
+                <span id="credOpenaiStatus" class="tag tag-muted">Ayarlanmadı</span>
+              </div>
+              <div class="cred-input-wrap">
+                <input id="credOpenaiKey" class="input mono" type="password" placeholder="sk-…" autocomplete="new-password" spellcheck="false">
+                <button id="credOpenaiClear" class="btn btn-sm btn-ghost" type="button" hidden>Sil</button>
+              </div>
+            </div>
+
+            <div class="cred-row">
+              <div class="field-label">
+                <label for="credGcpProject">Google Cloud Project ID <span class="muted small">(NotebookLM / Gemini)</span></label>
+                <span class="bar-spacer"></span>
+                <span id="credGcpStatus" class="tag tag-muted">Ayarlanmadı</span>
+              </div>
+              <div class="cred-input-wrap">
+                <input id="credGcpProject" class="input mono" type="text" placeholder="ör. my-study-project-123" autocomplete="off" spellcheck="false">
+                <button id="credGcpClear" class="btn btn-sm btn-ghost" type="button" hidden>Sil</button>
+              </div>
+            </div>
+
+            <div class="cred-row">
+              <div class="field-label">
+                <label for="credNlmToken">NotebookLM OAuth Token <span class="muted small">(gcloud yoksa)</span></label>
+                <span class="bar-spacer"></span>
+                <span id="credNlmStatus" class="tag tag-muted">Ayarlanmadı</span>
+              </div>
+              <div class="cred-input-wrap">
+                <input id="credNlmToken" class="input mono" type="password" placeholder="ya29.…" autocomplete="new-password" spellcheck="false">
+                <button id="credNlmClear" class="btn btn-sm btn-ghost" type="button" hidden>Sil</button>
+              </div>
+            </div>
+          </div>
+          <div class="creds-actions">
+            <button id="credsSaveBtn" class="btn btn-primary btn-sm" type="submit"><svg class="icon"><use href="#i-check"/></svg>Anahtarları Kaydet</button>
+            <span id="credsStatusMsg" class="muted small"></span>
+          </div>
+        </form>
+
+        <!-- Custom CLI -->
         <div class="provider-card custom-card">
           <div class="provider-card-head">
             <strong><svg class="icon"><use href="#i-terminal"/></svg>Özel CLI Komutu</strong>
@@ -528,8 +884,70 @@
 
         <label class="field">
           <span class="field-label">Varsayılan Model <span class="muted small">(isteğe bağlı, AI Koç ve test üretimi için)</span></span>
-          <input id="defaultModelInput" class="input mono" type="text" placeholder="boş bırakılırsa CLI varsayılanı" autocomplete="off" spellcheck="false">
+          <input id="defaultModelInput" class="input mono" type="text" placeholder="boş bırakılırsa sağlayıcı varsayılanı" autocomplete="off" spellcheck="false">
         </label>
+
+        <!-- LAN / Network Info -->
+        <div class="provider-card lan-card">
+          <div class="provider-card-head">
+            <strong><svg class="icon"><use href="#i-wifi"/></svg>Yerel Ağ (LAN) &amp; Mobil Erişim</strong>
+            <span id="lanHostBadge" class="tag tag-muted mono">…</span>
+          </div>
+          <p class="muted small">Aynı Wi-Fi ağındaki telefon veya tabletten KodLab'a erişmek için aşağıdaki adresleri açabilirsin.</p>
+          <div id="lanUrlsList" class="lan-urls">
+            <div class="muted small">Ağ bilgisi alınıyor…</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================= NOTEBOOKLM IMPORT MODAL ======================= -->
+  <div id="nlmModal" class="modal-backdrop" hidden>
+    <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="nlmTitle">
+      <header class="modal-head">
+        <div>
+          <h2 id="nlmTitle"><svg class="icon accent"><use href="#i-cloud"/></svg>Google NotebookLM İçe Aktar</h2>
+          <p class="muted small">Google Cloud NotebookLM defterlerini çek veya dışa aktardığın metni yeni defter olarak ekle.</p>
+        </div>
+        <div class="head-actions">
+          <button id="nlmCloudRefreshBtn" class="btn btn-sm btn-ghost" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Yenile</button>
+          <button class="icon-btn" type="button" data-close="nlmModal" aria-label="Kapat"><svg class="icon"><use href="#i-close"/></svg></button>
+        </div>
+      </header>
+      <div class="modal-body">
+        <div class="provider-card nlm-cloud-card">
+          <div class="provider-card-head">
+            <strong><svg class="icon"><use href="#i-cloud"/></svg>Bulut Defterleri (NotebookLM API)</strong>
+            <span id="nlmCloudBadge" class="tag tag-muted">Kontrol ediliyor…</span>
+            <span class="bar-spacer"></span>
+            <button id="nlmOpenCredsBtn" class="link-btn inline" type="button">GCP / Token Ayarları</button>
+          </div>
+          <p id="nlmCloudReason" class="muted small"></p>
+          <div id="nlmCloudList" class="nlm-cloud-list"></div>
+          <ol id="nlmSetupSteps" class="nlm-setup-steps muted small" hidden></ol>
+        </div>
+
+        <form id="nlmManualForm" class="provider-card nlm-manual-card">
+          <div class="provider-card-head">
+            <strong><svg class="icon"><use href="#i-file"/></svg>Dışa Aktarılan Metinden İçe Aktar</strong>
+            <span class="tag tag-violet">Her zaman çalışır</span>
+          </div>
+          <p class="muted small">NotebookLM'den kopyaladığın özet, çalışma rehberi veya kaynak metnini yapıştır; anında yerel defter oluşsun.</p>
+          <label class="field">
+            <span class="field-label">Defter Başlığı</span>
+            <input id="nlmManualTitle" class="input" type="text" maxlength="120" placeholder="ör. NotebookLM · Veri Yapıları Özeti">
+          </label>
+          <label class="field">
+            <span class="field-label">İçerik</span>
+            <textarea id="nlmManualText" class="input mono" rows="6" spellcheck="false" placeholder="NotebookLM notlarını veya kaynak metnini buraya yapıştır…"></textarea>
+          </label>
+          <div id="nlmManualError" class="callout callout-error" hidden></div>
+          <div class="nlm-manual-actions">
+            <span class="bar-spacer"></span>
+            <button id="nlmManualSubmitBtn" class="btn btn-primary btn-sm" type="submit"><svg class="icon"><use href="#i-plus"/></svg>Defter Olarak İçe Aktar</button>
+          </div>
+        </form>
       </div>
     </div>
   </div>

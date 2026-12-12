@@ -1,0 +1,172 @@
+name: KodLab Release (Fedora RPM + Windows EXE + Android APK)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Yayınlanacak sürüm etiketi (örn. v3.0.0)'
+        required: false
+        default: 'v3.0.0'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  fedora-rpm:
+    name: Fedora RPM (.noarch.rpm)
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:41
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install rpm-build tools
+        run: dnf install -y rpm-build systemd-rpm-macros tar gawk findutils
+
+      - name: Build Fedora RPM
+        run: bash packaging/fedora/build_rpm.sh
+
+      - name: Verify RPM output
+        run: |
+          ls -lh dist/*.rpm
+          test "$(ls -1 dist/*.rpm | wc -l)" -ge 1
+
+      - name: Upload Fedora RPM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fedora-rpm
+          path: dist/*.rpm
+          if-no-files-found: error
+
+  windows-exe:
+    name: Windows x64 (.exe)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install PyInstaller and pywebview
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller pywebview
+
+      - name: Build Windows executable
+        run: pyinstaller packaging/windows/kodlab.spec --noconfirm
+
+      - name: Verify Windows executable
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist/KodLab-Windows-x64.exe")) {
+            Write-Error "dist/KodLab-Windows-x64.exe bulunamadı!"
+            exit 1
+          }
+          Get-Item "dist/KodLab-Windows-x64.exe" | Format-List Name, Length, LastWriteTime
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: dist/KodLab-Windows-x64.exe
+          if-no-files-found: error
+
+  android-apk:
+    name: Android APK (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install mobile dependencies and add Android platform
+        run: |
+          cd mobile
+          npm install
+          npx cap add android
+          npx cap sync android
+
+      - name: Enable cleartext LAN traffic in AndroidManifest.xml
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          manifest = Path("mobile/android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text(encoding="utf-8")
+          if "android:usesCleartextTraffic" not in text:
+              updated, count = re.subn(
+                  r"<application\b",
+                  '<application android:usesCleartextTraffic="true"',
+                  text,
+                  count=1,
+              )
+              if count != 1:
+                  raise SystemExit("AndroidManifest.xml içinde <application> etiketi bulunamadı.")
+              manifest.write_text(updated, encoding="utf-8")
+          assert 'android:usesCleartextTraffic="true"' in manifest.read_text(encoding="utf-8")
+          print("Verified android:usesCleartextTraffic=true in", manifest)
+          PY
+
+      - name: Build Android debug APK
+        run: |
+          cd mobile/android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Stage APK to dist/KodLab-Android.apk
+        run: |
+          mkdir -p dist
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk dist/KodLab-Android.apk
+          ls -lh dist/KodLab-Android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/KodLab-Android.apk
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs:
+      - fedora-rpm
+      - windows-exe
+      - android-apk
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && (inputs.tag || 'v3.0.0') || github.ref_name }}
+          name: KodLab ${{ github.event_name == 'workflow_dispatch' && (inputs.tag || 'v3.0.0') || github.ref_name }}
+          files: release-assets/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true

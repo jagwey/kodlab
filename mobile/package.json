@@ -1,0 +1,17 @@
+{
+  "name": "kodlab-mobile",
+  "version": "3.0.0",
+  "private": true,
+  "description": "KodLab Red Moon — çevrimdışı quiz, flashcard ve AI üretim mobil eşlikçisi",
+  "license": "MIT",
+  "scripts": {
+    "cap:add": "cap add android",
+    "cap:sync": "cap sync android",
+    "android:debug": "cap sync android && cd android && ./gradlew assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  }
+}

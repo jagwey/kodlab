@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09060a">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http: https:; frame-src 'none'">
+  <title>KodLab · Red Moon</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="moon" aria-hidden="true"></span>
+      <div>
+        <strong>KodLab</strong>
+        <small id="topSubtitle">Quiz</small>
+      </div>
+    </div>
+    <span class="ver">v3.0.0</span>
+  </header>
+
+  <main id="main">
+    <!-- 1. QUIZ -->
+    <section id="view-quiz" class="view active" aria-labelledby="nav-quiz">
+      <div id="quizList" class="stack"></div>
+      <div id="quizPlay" class="stack hidden"></div>
+    </section>
+
+    <!-- 2. FLASHCARD -->
+    <section id="view-cards" class="view" aria-labelledby="nav-cards">
+      <div id="deckList" class="stack"></div>
+      <div id="deckPlay" class="stack hidden"></div>
+    </section>
+
+    <!-- 3. AI ÜRET -->
+    <section id="view-ai" class="view" aria-labelledby="nav-ai">
+      <div class="stack">
+        <div class="card">
+          <h2>Notlarından soru üret</h2>
+          <p class="muted">Ders notunu yapıştır. Konu serbest: Python, tarih, biyoloji, hukuk… Telefon doğrudan seçtiğin API'ye bağlanır.</p>
+          <label class="field">
+            <span>Başlık (isteğe bağlı)</span>
+            <input id="aiTitle" type="text" maxlength="80" placeholder="Örn. Hücre bölünmesi" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>Notlar</span>
+            <textarea id="aiNotes" rows="8" placeholder="Notlarını buraya yapıştır…"></textarea>
+          </label>
+          <small id="aiNotesCount" class="muted right">0 karakter</small>
+        </div>
+
+        <div class="card">
+          <h3>Sağlayıcı</h3>
+          <div class="seg" role="radiogroup" aria-label="Sağlayıcı">
+            <label><input type="radio" name="aiProvider" value="gemini" checked><span>Gemini API<small>gemini-2.5-flash</small></span></label>
+            <label><input type="radio" name="aiProvider" value="claude"><span>Claude API<small>claude-sonnet-4-6</small></span></label>
+          </div>
+          <h3>Tür</h3>
+          <div class="seg" role="radiogroup" aria-label="Tür">
+            <label><input type="radio" name="aiMode" value="mcq" checked><span>Çoktan Seçmeli</span></label>
+            <label><input type="radio" name="aiMode" value="flash"><span>Flashcard</span></label>
+          </div>
+          <h3>Adet</h3>
+          <div class="seg" role="radiogroup" aria-label="Adet">
+            <label><input type="radio" name="aiCount" value="3"><span>3</span></label>
+            <label><input type="radio" name="aiCount" value="5" checked><span>5</span></label>
+            <label><input type="radio" name="aiCount" value="8"><span>8</span></label>
+          </div>
+          <button id="aiGenerate" class="btn primary block" type="button">Üret</button>
+          <p id="aiStatus" class="status" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. BAĞLANTI & PC -->
+    <section id="view-link" class="view" aria-labelledby="nav-link">
+      <div class="stack">
+        <div class="card">
+          <h2>API anahtarları</h2>
+          <p class="muted">Anahtarlar yalnız bu telefonda (localStorage) saklanır, hiçbir sunucuya kaydedilmez.</p>
+          <label class="field">
+            <span>Gemini API Key</span>
+            <div class="row">
+              <input id="keyGemini" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
+              <button class="btn ghost icon" type="button" data-reveal="keyGemini" aria-label="Göster/gizle">👁</button>
+            </div>
+          </label>
+          <label class="field">
+            <span>Claude API Key</span>
+            <div class="row">
+              <input id="keyClaude" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+              <button class="btn ghost icon" type="button" data-reveal="keyClaude" aria-label="Göster/gizle">👁</button>
+            </div>
+          </label>
+          <div class="row">
+            <button id="keysSave" class="btn primary grow" type="button">Kaydet</button>
+            <button id="keysClear" class="btn ghost" type="button">Sil</button>
+          </div>
+          <p id="keysStatus" class="status" role="status" aria-live="polite"></p>
+        </div>
+
+        <div class="card">
+          <h2>PC KodLab Wi-Fi bağlantısı</h2>
+          <p class="muted">Fedora veya Windows'taki KodLab'ın yerel ağ adresini yaz. Telefon ile PC aynı Wi-Fi'da olmalı ve PC sunucusu ağa açık başlatılmalı (yalnız 127.0.0.1'i dinleyen sunucuya telefondan erişilemez).</p>
+          <label class="field">
+            <span>PC adresi</span>
+            <input id="pcUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.42:8765">
+          </label>
+          <div class="row wrap">
+            <button id="pcTest" class="btn primary grow" type="button">Bağlantıyı Test Et</button>
+            <button id="pcPacks" class="btn ghost grow" type="button">Paketleri Çek</button>
+            <button id="pcNotebooks" class="btn ghost grow" type="button">Not Defterleri</button>
+          </div>
+          <div class="row wrap">
+            <button id="pcOpenStudio" class="btn ghost grow" type="button">Web Studio'yu Aç</button>
+            <button id="pcOpenIde" class="btn ghost grow" type="button">Python IDE'yi Aç</button>
+          </div>
+          <p id="pcStatus" class="status" role="status" aria-live="polite"></p>
+          <div id="pcList" class="stack tight"></div>
+        </div>
+
+        <div class="card">
+          <h3>Yerel veriler</h3>
+          <p id="dataSummary" class="muted"></p>
+          <button id="dataReset" class="btn danger block" type="button">Üretilen içerikleri ve ilerlemeyi sil</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="bottomnav" role="tablist" aria-label="Bölümler">
+    <button id="nav-quiz" class="nav active" type="button" role="tab" aria-selected="true" data-view="quiz"><span aria-hidden="true">✎</span>Quiz</button>
+    <button id="nav-cards" class="nav" type="button" role="tab" aria-selected="false" data-view="cards"><span aria-hidden="true">⧉</span>Flashcard</button>
+    <button id="nav-ai" class="nav" type="button" role="tab" aria-selected="false" data-view="ai"><span aria-hidden="true">✦</span>AI Üret</button>
+    <button id="nav-link" class="nav" type="button" role="tab" aria-selected="false" data-view="link"><span aria-hidden="true">⇄</span>Bağlantı</button>
+  </nav>
+
+  <div id="toast" class="toast" role="alert" aria-live="assertive"></div>
+  <script src="app.js"></script>
+</body>
+</html>

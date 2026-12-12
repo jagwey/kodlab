@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""KodLab local HTTP server (stdlib only). Binds to 127.0.0.1."""
+"""KodLab local HTTP server (stdlib only). Binds to 127.0.0.1 by default or 0.0.0.0 with --lan."""
 
 from __future__ import annotations
 
@@ -7,10 +7,12 @@ import argparse
 import base64
 import binascii
 import errno
+import ipaddress
 import json
 import mimetypes
 import os
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -26,19 +28,42 @@ BASE_DIR = Path(__file__).resolve().parent
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
+import credentials  # noqa: E402
+import notebooks  # noqa: E402
 import providers  # noqa: E402
 import runner  # noqa: E402
 
 APP_NAME = "KodLab"
-APP_VERSION = "2.0.0"
+APP_VERSION = "3.0.0"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 MAX_BODY = 15 * 1024 * 1024
 
+
+def _is_writable_dir(path: Path) -> bool:
+    try:
+        return path.is_dir() and os.access(path, os.W_OK | os.X_OK)
+    except OSError:
+        return False
+
+
+def _resolve_user_dir() -> Path:
+    env_dir = (os.environ.get("KODLAB_USER_DIR") or "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser()
+    if _is_writable_dir(BASE_DIR):
+        return BASE_DIR
+    return Path.home() / ".local" / "share" / "kodlab"
+
+
 STATIC_DIR = BASE_DIR / "static"
-PACKS_DIR = BASE_DIR / "packs"
-DATA_DIR = BASE_DIR / "data"
+BUILTIN_PACKS_DIR = BASE_DIR / "packs"
+USER_DIR = _resolve_user_dir()
+USER_PACKS_DIR = USER_DIR / "packs"
+PACKS_DIR = USER_PACKS_DIR
+DATA_DIR = USER_DIR / "data"
 PROGRESS_FILE = DATA_DIR / "progress.json"
+NOTEBOOKS_DIR = DATA_DIR / "notebooks"
 
 CAMP_DIR = Path.home() / "Masaüstü" / "Python_Sinav_Kampi"
 PRESETS = [
@@ -168,59 +193,86 @@ def _valid_option_index(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 3
 
 
-def _pack_path(pack_id: str) -> Path | None:
+def _pack_search_dirs() -> list[Path]:
+    dirs: list[Path] = []
+    seen: set[Path] = set()
+    for d in (USER_PACKS_DIR, BUILTIN_PACKS_DIR):
+        try:
+            key = d.resolve()
+        except OSError:
+            key = d
+        if key not in seen:
+            seen.add(key)
+            dirs.append(d)
+    return dirs
+
+
+def _pack_path(pack_id: str, directory: Path | None = None) -> Path | None:
     if not PACK_ID_RE.match(pack_id or ""):
         return None
-    return PACKS_DIR / f"{pack_id}.json"
+    return (directory or USER_PACKS_DIR) / f"{pack_id}.json"
 
 
 def load_pack(pack_id: str) -> dict[str, Any] | None:
-    path = _pack_path(pack_id)
-    if path is None or not path.is_file():
+    if not PACK_ID_RE.match(pack_id or ""):
         return None
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
-    return data if isinstance(data, dict) else None
+    for directory in _pack_search_dirs():
+        path = directory / f"{pack_id}.json"
+        if not path.is_file():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(data, dict):
+            return data
+    return None
 
 
 def list_packs() -> list[dict[str, Any]]:
     progress = load_progress()["questions"]
     out: list[dict[str, Any]] = []
-    for path in PACKS_DIR.glob("*.json"):
-        try:
-            pack = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
+    seen_ids: set[str] = set()
+    for directory in _pack_search_dirs():
+        if not directory.is_dir():
             continue
-        if not isinstance(pack, dict):
-            continue
-        questions = [q for q in (pack.get("questions") or []) if isinstance(q, dict)]
-        qids = [q.get("id") for q in questions]
-        mcq_count = sum(1 for q in questions if _question_type(q) == "mcq")
-        code_count = len(questions) - mcq_count
-        total_points = 0
-        for q in questions:
+        for path in directory.glob("*.json"):
             try:
-                total_points += int(q.get("points", 0))
-            except (TypeError, ValueError, AttributeError):
-                pass
-        out.append({
-            "id": pack.get("id") or path.stem,
-            "title": pack.get("title") or path.stem,
-            "description": pack.get("description") or "",
-            "builtin": bool(pack.get("builtin")),
-            "order": pack.get("order", 100),
-            "exam_minutes": pack.get("exam_minutes", 40),
-            "provider": pack.get("provider") or ("builtin" if pack.get("builtin") else ""),
-            "question_mode": _mode_from_counts(mcq_count, code_count),
-            "mcq_count": mcq_count,
-            "code_count": code_count,
-            "question_count": len(qids),
-            "total_points": total_points,
-            "created_at": pack.get("created_at") or "",
-            "solved_count": sum(1 for qid in qids if progress.get(qid, {}).get("passed")),
-        })
+                pack = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(pack, dict):
+                continue
+            pid = str(pack.get("id") or path.stem)
+            if pid in seen_ids:
+                continue
+            seen_ids.add(pid)
+            questions = [q for q in (pack.get("questions") or []) if isinstance(q, dict)]
+            qids = [q.get("id") for q in questions]
+            mcq_count = sum(1 for q in questions if _question_type(q) == "mcq")
+            code_count = len(questions) - mcq_count
+            total_points = 0
+            for q in questions:
+                try:
+                    total_points += int(q.get("points", 0))
+                except (TypeError, ValueError, AttributeError):
+                    pass
+            out.append({
+                "id": pid,
+                "title": pack.get("title") or path.stem,
+                "description": pack.get("description") or "",
+                "builtin": bool(pack.get("builtin")),
+                "order": pack.get("order", 100),
+                "exam_minutes": pack.get("exam_minutes", 40),
+                "provider": pack.get("provider") or ("builtin" if pack.get("builtin") else ""),
+                "question_mode": _mode_from_counts(mcq_count, code_count),
+                "mcq_count": mcq_count,
+                "code_count": code_count,
+                "question_count": len(qids),
+                "total_points": total_points,
+                "created_at": pack.get("created_at") or "",
+                "solved_count": sum(1 for qid in qids if progress.get(qid, {}).get("passed")),
+            })
 
     def sort_key(p: dict[str, Any]) -> tuple[int, float, str]:
         try:
@@ -247,14 +299,59 @@ def find_question(pack_id: str | None, question_id: str) -> tuple[dict[str, Any]
                 if isinstance(q, dict) and q.get("id") == question_id:
                     return pack, q
         return pack, None
-    for path in PACKS_DIR.glob("*.json"):
-        pack = load_pack(path.stem)
-        if not pack:
+    seen_stems: set[str] = set()
+    for directory in _pack_search_dirs():
+        if not directory.is_dir():
             continue
-        for q in pack.get("questions") or []:
-            if isinstance(q, dict) and q.get("id") == question_id:
-                return pack, q
+        for path in directory.glob("*.json"):
+            if path.stem in seen_stems:
+                continue
+            seen_stems.add(path.stem)
+            pack = load_pack(path.stem)
+            if not pack:
+                continue
+            for q in pack.get("questions") or []:
+                if isinstance(q, dict) and q.get("id") == question_id:
+                    return pack, q
     return None, None
+
+
+def get_lan_ipv4_addresses() -> list[str]:
+    """Detect local non-loopback IPv4 addresses using only stdlib socket."""
+    candidates: list[str] = []
+
+    def _add(ip: str) -> None:
+        try:
+            addr = ipaddress.IPv4Address(ip)
+        except ValueError:
+            return
+        if addr.is_loopback or addr.is_unspecified or addr.is_link_local or addr.is_multicast:
+            return
+        s = str(addr)
+        if s not in candidates:
+            candidates.append(s)
+
+    # Primary outbound interface IP (UDP connect sends no packets).
+    for probe in ("10.255.255.255", "192.0.2.1", "8.8.8.8"):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(0.2)
+                sock.connect((probe, 80))
+                _add(sock.getsockname()[0])
+                if candidates:
+                    break
+        except OSError:
+            continue
+
+    # Secondary hostname resolution for any additional interfaces.
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            if info and info[4]:
+                _add(str(info[4][0]))
+    except OSError:
+        pass
+
+    return candidates
 
 
 # --------------------------------------------------------------------------- file extraction
@@ -336,18 +433,27 @@ class KodLabHandler(BaseHTTPRequestHandler):
             return
         sys.stderr.write(f"[{self.log_date_time_string()}] {fmt % args}\n")
 
+    def _send_cors_headers(self) -> None:
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+
     def _send_json(self, payload: Any, status: int = 200) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self._send_cors_headers()
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _send_error_json(self, status: int, message: str) -> None:
-        self._send_json({"ok": False, "error": message}, status)
+    def _send_error_json(self, status: int, message: str, extra: dict[str, Any] | None = None) -> None:
+        payload: dict[str, Any] = {"ok": False, "error": message}
+        if extra:
+            payload.update(extra)
+        self._send_json(payload, status)
 
     def _read_json(self) -> dict[str, Any]:
         length_hdr = self.headers.get("Content-Length")
@@ -387,6 +493,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self._send_cors_headers()
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(data)
@@ -404,6 +511,8 @@ class KodLabHandler(BaseHTTPRequestHandler):
                 self._send_error_json(405, "Desteklenmeyen yöntem.")
         except ApiError as exc:
             self._send_error_json(exc.status, exc.message)
+        except notebooks.NotebookError as exc:
+            self._send_error_json(exc.status, exc.message, exc.extra)
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as exc:  # noqa: BLE001
@@ -413,6 +522,13 @@ class KodLabHandler(BaseHTTPRequestHandler):
                 self._send_error_json(500, f"Sunucu hatası: {type(exc).__name__}: {exc}")
             except OSError:
                 pass
+
+    def do_OPTIONS(self) -> None:  # noqa: N802
+        self.send_response(204)
+        self._send_cors_headers()
+        self.send_header("Access-Control-Max-Age", "86400")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def do_GET(self) -> None:  # noqa: N802
         self._dispatch("GET")
@@ -440,11 +556,21 @@ class KodLabHandler(BaseHTTPRequestHandler):
             return
         if path == "/favicon.ico":
             self.send_response(204)
+            self._send_cors_headers()
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
         if path == "/api/health":
             self._send_json({"ok": True, "app": APP_NAME, "version": APP_VERSION})
+            return
+        if path == "/api/network-info":
+            bound_host = str(self.server.server_address[0])
+            bound_port = int(self.server.server_address[1])
+            lan_urls = [f"http://{ip}:{bound_port}" for ip in get_lan_ipv4_addresses()]
+            self._send_json({"ok": True, "host": bound_host, "port": bound_port, "lan_urls": lan_urls})
+            return
+        if path == "/api/credentials":
+            self._send_json({"ok": True, "credentials": credentials.masked_credentials()})
             return
         if path == "/api/providers":
             self._send_json({"ok": True, "providers": providers.get_providers()})
@@ -466,6 +592,18 @@ class KodLabHandler(BaseHTTPRequestHandler):
                 if qid and qid in qprog:
                     progress[qid] = {**_empty_entry(), **qprog[qid]}
             self._send_json({"ok": True, "pack": pack, "progress": progress})
+            return
+        if path == "/api/notebooks":
+            self._send_json({"ok": True, "notebooks": notebooks.list_notebooks(NOTEBOOKS_DIR)})
+            return
+        m = re.fullmatch(r"/api/notebooks/([^/]+)", path)
+        if m:
+            nb_id = unquote(m.group(1))
+            nb = notebooks.get_notebook(NOTEBOOKS_DIR, nb_id)
+            self._send_json({"ok": True, "notebook": nb})
+            return
+        if path == "/api/notebooklm/cloud":
+            self._send_json(notebooks.list_cloud_notebooks())
             return
         if path == "/api/preset-notes":
             self._send_json({"ok": True, "presets": preset_list()})
@@ -513,24 +651,44 @@ class KodLabHandler(BaseHTTPRequestHandler):
     # ---- DELETE
     def _route_delete(self, path: str) -> None:
         m = re.fullmatch(r"/api/packs/([^/]+)", path)
-        if not m:
-            raise ApiError(404, f"Bulunamadı: {path}")
-        pack_id = unquote(m.group(1))
-        ppath = _pack_path(pack_id)
-        if ppath is None:
-            raise ApiError(400, "Geçersiz paket kimliği.")
-        with _packs_lock:
-            pack = load_pack(pack_id)
-            if pack is None:
-                raise ApiError(404, f"Paket bulunamadı: {pack_id}")
-            if pack.get("builtin"):
-                raise ApiError(400, "Yerleşik paketler silinemez.")
-            ppath.unlink(missing_ok=True)
-        self._send_json({"ok": True, "deleted": pack_id})
+        if m:
+            pack_id = unquote(m.group(1))
+            ppath = _pack_path(pack_id, USER_PACKS_DIR)
+            if ppath is None:
+                raise ApiError(400, "Geçersiz paket kimliği.")
+            with _packs_lock:
+                pack = load_pack(pack_id)
+                if pack is None:
+                    raise ApiError(404, f"Paket bulunamadı: {pack_id}")
+                if pack.get("builtin"):
+                    raise ApiError(400, "Yerleşik paketler silinemez.")
+                if not ppath.is_file():
+                    raise ApiError(403, "Bu paket salt okunur dizinde olduğu için silinemez.")
+                ppath.unlink(missing_ok=True)
+            self._send_json({"ok": True, "deleted": pack_id})
+            return
+
+        m = re.fullmatch(r"/api/notebooks/([^/]+)/sources/([^/]+)", path)
+        if m:
+            nb_id = unquote(m.group(1))
+            src_id = unquote(m.group(2))
+            deleted = notebooks.delete_source(NOTEBOOKS_DIR, nb_id, src_id)
+            self._send_json({"ok": True, "deleted": deleted})
+            return
+
+        m = re.fullmatch(r"/api/notebooks/([^/]+)", path)
+        if m:
+            nb_id = unquote(m.group(1))
+            deleted = notebooks.delete_notebook(NOTEBOOKS_DIR, nb_id)
+            self._send_json({"ok": True, "deleted": deleted})
+            return
+
+        raise ApiError(404, f"Bulunamadı: {path}")
 
     # ---- POST
     def _route_post(self, path: str) -> None:
         handlers = {
+            "/api/credentials": self._post_credentials,
             "/api/providers/login": self._post_login,
             "/api/providers/test": self._post_provider_test,
             "/api/run-tests": self._post_run_tests,
@@ -541,16 +699,123 @@ class KodLabHandler(BaseHTTPRequestHandler):
             "/api/extract-file": self._post_extract_file,
             "/api/generate-pack": self._post_generate_pack,
             "/api/ai-coach": self._post_ai_coach,
+            "/api/notebooks": self._post_notebook_create,
+            "/api/notebooklm/import": self._post_notebooklm_import,
         }
         handler = handlers.get(path)
-        if handler is None:
-            # Drain body so keep-alive stays sane.
-            try:
-                self._read_json()
-            except ApiError:
-                pass
-            raise ApiError(404, f"Bulunamadı: {path}")
-        handler(self._read_json())
+        if handler is not None:
+            handler(self._read_json())
+            return
+
+        m = re.fullmatch(r"/api/notebooks/([^/]+)/sources", path)
+        if m:
+            self._post_notebook_add_source(unquote(m.group(1)), self._read_json())
+            return
+        m = re.fullmatch(r"/api/notebooks/([^/]+)/study-guide", path)
+        if m:
+            self._post_notebook_study_guide(unquote(m.group(1)), self._read_json())
+            return
+        m = re.fullmatch(r"/api/notebooks/([^/]+)/flashcards", path)
+        if m:
+            self._post_notebook_flashcards(unquote(m.group(1)), self._read_json())
+            return
+        m = re.fullmatch(r"/api/notebooks/([^/]+)/flashcards/([^/]+)", path)
+        if m:
+            self._post_notebook_flashcard_update(unquote(m.group(1)), unquote(m.group(2)), self._read_json())
+            return
+        m = re.fullmatch(r"/api/notebooks/([^/]+)/chat", path)
+        if m:
+            self._post_notebook_chat(unquote(m.group(1)), self._read_json())
+            return
+        m = re.fullmatch(r"/api/notebooks/([^/]+)/generate-pack", path)
+        if m:
+            self._post_notebook_generate_pack(unquote(m.group(1)), self._read_json())
+            return
+
+        # Drain body so keep-alive stays sane.
+        try:
+            self._read_json()
+        except ApiError:
+            pass
+        raise ApiError(404, f"Bulunamadı: {path}")
+
+    def _post_credentials(self, body: dict[str, Any]) -> None:
+        try:
+            masked = credentials.update_credentials(body)
+        except ValueError as exc:
+            raise ApiError(400, str(exc))
+        self._send_json({"ok": True, "credentials": masked})
+
+    def _post_notebook_create(self, body: dict[str, Any]) -> None:
+        nb = notebooks.create_notebook(
+            NOTEBOOKS_DIR,
+            title=str(body.get("title") or ""),
+            description=str(body.get("description") or ""),
+        )
+        self._send_json({"ok": True, "notebook": nb})
+
+    def _post_notebook_add_source(self, nb_id: str, body: dict[str, Any]) -> None:
+        source, nb = notebooks.add_source(NOTEBOOKS_DIR, nb_id, body, extract_text)
+        self._send_json({"ok": True, "source": source, "notebook": nb})
+
+    def _post_notebook_study_guide(self, nb_id: str, body: dict[str, Any]) -> None:
+        res = notebooks.generate_study_guide(
+            NOTEBOOKS_DIR,
+            nb_id,
+            provider_id=str(body.get("provider_id") or "auto"),
+            model=body.get("model") or None,
+            custom_command=body.get("custom_command") or None,
+        )
+        self._send_json(res)
+
+    def _post_notebook_flashcards(self, nb_id: str, body: dict[str, Any]) -> None:
+        res = notebooks.generate_flashcards(
+            NOTEBOOKS_DIR,
+            nb_id,
+            provider_id=str(body.get("provider_id") or "auto"),
+            count=body.get("count") or 10,
+            model=body.get("model") or None,
+            custom_command=body.get("custom_command") or None,
+            append=bool(body.get("append")),
+        )
+        self._send_json(res)
+
+    def _post_notebook_flashcard_update(self, nb_id: str, fc_id: str, body: dict[str, Any]) -> None:
+        if "mastered" not in body:
+            raise ApiError(400, "'mastered' alanı gerekli.")
+        fc = notebooks.update_flashcard(NOTEBOOKS_DIR, nb_id, fc_id, body.get("mastered"))
+        self._send_json({"ok": True, "flashcard": fc})
+
+    def _post_notebook_chat(self, nb_id: str, body: dict[str, Any]) -> None:
+        res = notebooks.chat_with_notebook(
+            NOTEBOOKS_DIR,
+            nb_id,
+            message=str(body.get("message") or ""),
+            provider_id=str(body.get("provider_id") or "auto"),
+            model=body.get("model") or None,
+            custom_command=body.get("custom_command") or None,
+        )
+        self._send_json(res)
+
+    def _post_notebook_generate_pack(self, nb_id: str, body: dict[str, Any]) -> None:
+        res = notebooks.generate_pack_from_notebook(
+            NOTEBOOKS_DIR,
+            nb_id,
+            packs_dir=USER_PACKS_DIR,
+            provider_id=str(body.get("provider_id") or "auto"),
+            question_mode=str(body.get("question_mode") or "mixed"),
+            num_questions=body.get("num_questions") or 5,
+            difficulty=str(body.get("difficulty") or "karışık"),
+            title=(str(body["title"]).strip() or None) if body.get("title") else None,
+            focus_topics=(str(body["focus_topics"]).strip() or None) if body.get("focus_topics") else None,
+            model=body.get("model") or None,
+            custom_command=body.get("custom_command") or None,
+        )
+        self._send_json(res, 200 if res.get("ok") else 502)
+
+    def _post_notebooklm_import(self, body: dict[str, Any]) -> None:
+        nb = notebooks.import_notebooklm(NOTEBOOKS_DIR, body)
+        self._send_json({"ok": True, "notebook": nb})
 
     def _post_login(self, body: dict[str, Any]) -> None:
         pid = str(body.get("provider_id") or "")
@@ -738,7 +1003,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
             focus_topics=(str(body["focus_topics"]).strip() or None) if body.get("focus_topics") else None,
             model=body.get("model") or None,
             custom_command=body.get("custom_command") or None,
-            packs_dir=PACKS_DIR,
+            packs_dir=USER_PACKS_DIR,
             question_mode=str(body.get("question_mode") or "mixed"),
         )
         self._send_json(res, 200 if res.get("ok") else 502)
@@ -777,8 +1042,9 @@ class KodLabHandler(BaseHTTPRequestHandler):
 # --------------------------------------------------------------------------- startup
 
 def ensure_dirs_and_seed() -> None:
-    PACKS_DIR.mkdir(parents=True, exist_ok=True)
+    USER_PACKS_DIR.mkdir(parents=True, exist_ok=True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
+    NOTEBOOKS_DIR.mkdir(parents=True, exist_ok=True)
     # Write any builtin pack that is missing on disk; never touch existing or custom packs.
     try:
         import seed_exam_packs
@@ -786,14 +1052,18 @@ def ensure_dirs_and_seed() -> None:
     except Exception as exc:  # noqa: BLE001 - a broken seed file must not stop the server
         print(f"[KodLab] Yerleşik paketler okunamadı: {exc}", flush=True)
         return
+    # Prefer BUILTIN_PACKS_DIR when BASE_DIR is writable (dev checkout), else USER_PACKS_DIR (RPM install).
+    seed_dir = BUILTIN_PACKS_DIR if (
+        _is_writable_dir(BUILTIN_PACKS_DIR) or (not BUILTIN_PACKS_DIR.exists() and _is_writable_dir(BASE_DIR))
+    ) else USER_PACKS_DIR
     created = 0
     for pack in packs:
         pid = str(pack.get("id") or "") if isinstance(pack, dict) else ""
         if not pid.startswith("builtin_") or not PACK_ID_RE.match(pid):
             continue
-        target = PACKS_DIR / f"{pid}.json"
-        if target.exists():
+        if (BUILTIN_PACKS_DIR / f"{pid}.json").exists() or (USER_PACKS_DIR / f"{pid}.json").exists():
             continue
+        target = seed_dir / f"{pid}.json"
         _atomic_write_json(target, pack)
         created += 1
     if created:
@@ -805,12 +1075,12 @@ class KodLabServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
 
-def bind_server(port: int, strict: bool) -> KodLabServer:
+def bind_server(port: int, strict: bool, host: str = HOST) -> KodLabServer:
     attempts = 1 if strict else 11
     last_exc: OSError | None = None
     for offset in range(attempts):
         try:
-            return KodLabServer((HOST, port + offset), KodLabHandler)
+            return KodLabServer((host, port + offset), KodLabHandler)
         except OSError as exc:
             if exc.errno not in (errno.EADDRINUSE, errno.EACCES):
                 raise
@@ -822,14 +1092,24 @@ def bind_server(port: int, strict: bool) -> KodLabServer:
 def main() -> int:
     parser = argparse.ArgumentParser(description="KodLab yerel sunucusu")
     env_port = os.environ.get("KODLAB_PORT")
+    env_host = (os.environ.get("KODLAB_HOST") or "").strip() or HOST
+    parser.add_argument("--host", default=env_host, help=f"Dinlenecek adres (varsayılan: {HOST})")
+    parser.add_argument("--lan", action="store_true", help="Yerel ağdan erişim için 0.0.0.0 adresinde dinle")
     parser.add_argument("--port", type=int, default=int(env_port) if env_port and env_port.isdigit() else DEFAULT_PORT)
     parser.add_argument("--strict-port", action="store_true", help="Port meşgulse başka port deneme")
     args = parser.parse_args()
 
+    host = "0.0.0.0" if args.lan else (args.host or HOST)
     ensure_dirs_and_seed()
-    httpd = bind_server(args.port, args.strict_port)
+    httpd = bind_server(args.port, args.strict_port, host=host)
     port = httpd.server_address[1]
-    print(f"[KodLab] http://{HOST}:{port} adresinde çalışıyor (Ctrl+C ile durdur).", flush=True)
+    if host == "0.0.0.0":
+        print(f"[KodLab] Yerel: http://127.0.0.1:{port}", flush=True)
+        for ip in get_lan_ipv4_addresses():
+            print(f"[KodLab] LAN:   http://{ip}:{port}", flush=True)
+        print("[KodLab] Tüm ağ arayüzlerinde dinleniyor (Ctrl+C ile durdur).", flush=True)
+    else:
+        print(f"[KodLab] http://{host}:{port} adresinde çalışıyor (Ctrl+C ile durdur).", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

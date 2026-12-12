@@ -5,31 +5,33 @@
 ### v1.0 — Çekirdek Red Moon Web IDE & İzole Test Koşucu
 - `runner.py`: Alt süreçte izolasyon, zaman aşımı koruması, Türkçe sözdizimi/çalışma zamanı hata açıklamaları ve serbest konsol.
 - `seed_exam_packs.py` (`packs/builtin_01..03`): Ders notlarına göre hazırlanmış **28 kod yazmalı Python sınav sorusu**.
-- `providers.py` + `server.py`: API anahtarsız yerel CLI (`claude`, `gemini`, `codex`, `agy`, özel CLI) entegrasyonu, PDF (`pdftotext`) ve `.ipynb`/`.py`/`.md` okuma, ilerleme kaydı ve masaüstü + `systemd --user` servis kurulumu (`install_desktop.sh`).
+- `providers.py` + `server.py`: API anahtarsız yerel CLI entegrasyonu, PDF (`pdftotext`) ve `.ipynb`/`.py`/`.md` okuma, ilerleme kaydı.
 
-### v2.0 — Modern Test Stüdyosu & Sırayla Soru-Soru Akışı (Güncel)
-- **3 Görünümlü Akış (`static/index.html`, `static/style.css`, `static/app.js`):**
-  1. **Test Stüdyosu (Açılış):** Not/PDF sürükle-bırak + hazır ders notları → AI aracı seçimi → Soru tipi seçimi (`Çoktan Seçmeli`, `Kod Yazmalı`, `Karışık Sınav`) → Tek tıkla üretim & otomatik oynatıcıya geçiş + Test Paketlerim filtrelenebilir ızgarası.
-  2. **Sırayla Soru-Soru Oynatıcı:** Numaralandırılmış adım çubuğu (`1..N`), Sınav Modu zamanlayıcı, klavye kısayolları (`1-4`/`A-D`/`Enter`, `Ctrl+Enter`, `Shift+Enter`), çoktan seçmeli kartlar (`POST /api/check-mcq`), tam 2 bölmeli Python editörü ve MCQ/Kod AI Koç.
-  3. **Sonuç & Analiz Ekranı:** Harf notu (`AA`–`FF`), Doğru/Yanlış/Boş/Süre istatistikleri, soru dökümü, **"Sadece Yanlışları Tekrar Çöz"** ve **"Yanlış Konulardan AI Test Üret"** akışları.
-- **Yeni Yerleşik Paket (`builtin_00_hizli_quiz`):** 12 soruluk **Hızlı Quiz: Python Sınav Tuzakları (Çoktan Seçmeli)** paketiyle toplam **40 yerleşik soru**.
-- **Çoklu CLI Sağlamlığı:** `auto` modunda hata/kota durumunda bir sonraki hazır CLI'ya otomatik devir, kullanıcı dostu Türkçe hata mesajları ve AI Bağlantıları penceresinde tek tık **"Test Et"** (`POST /api/providers/test`) butonu.
-- **Doğrulama:** `40/40` yerleşik soru doğrulaması, canlı `claude` CLI üzerinden ders notundan çoktan seçmeli (OS scheduling) ve karışık (`mcq` + `code`) paket üretimi, MCQ AI Koç ve `1440x900` / `1280x720` başsız Chrome görsel QA (`0` konsol/ağ/taşma hatası).
+### v2.0 — Modern Test Stüdyosu & Sırayla Soru-Soru Akışı
+- 3 görünümlü akış (**Test Stüdyosu → Sırayla Soru-Soru Oynatıcı → Sonuç & Analiz Ekranı**).
+- `builtin_00_hizli_quiz`: **12 şıklı** hızlı quiz ile toplam **40 yerleşik soru**.
+- Çoktan seçmeli (`mcq`), kod yazmalı (`code`) ve karışık (`mixed`) AI test üretimi, MCQ AI Koç, bağlantı test butonu.
+
+### v3.0.0 — NotebookLM Çalışma Defteri, Doğrudan API'ler & Üçlü Release (Güncel)
+- **NotebookLM Tarzı Çalışma Defterleri (`notebooks.py`, `#notebooksView`):**
+  - Tek defterde çoklu kaynak (PDF/dosya, web URL kazıyıcı, hazır ders notları, metin), AI Çalışma Rehberi, etkileşimli çevirmeli Bilgi Kartları (Flashcards + ustalık takibi), kaynaklara dayalı Türkçe sohbet ve defterden tek tıkla sınav paketi üretimi.
+  - Resmi Google NotebookLM Enterprise Discovery Engine listeleme ve içe aktarma köprüsü (`gcloud` / OAuth + `GOOGLE_CLOUD_PROJECT`).
+- **Doğrudan API Anahtarları (`credentials.py`, `providers.py`):**
+  - `0600` izinli `~/.config/kodlab/credentials.json` üzerinden `Gemini API (AI Studio)` (`gemini-2.5-flash`), `Claude API (Anthropic)`, `OpenAI API`, `GOOGLE_CLOUD_PROJECT` ve `NotebookLM OAuth Token` desteği + CLI'lar arası otomatik devir.
+- **Üç Platformda Paketleme & GitHub Actions Release (`.github/workflows/release.yml`):**
+  - **Fedora (Öncelikli):** Yerel **GTK4 + Libadwaita + WebKit6** uygulaması (`kodlab_desktop.py`) ve `kodlab-3.0.0-1.fc*.noarch.rpm` (`packaging/fedora/`).
+  - **Windows:** PyInstaller + `pywebview` tek dosyalık `KodLab-Windows-x64.exe` (`packaging/windows/`).
+  - **Android:** Capacitor hibrit `KodLab-Android.apk` (`mobile/` — çevrimdışı 12 soruluk quiz & flashcard, telefondan Gemini/Claude API ile üretim, yerel Wi-Fi `--lan` ile PC KodLab bağlantısı).
 
 ---
 
-## v3+ Vizyon & Yol Haritası (Planlanan — Henüz Başlanmadı)
+## v4+ Vizyon & Yol Haritası (Planlanan — Henüz Başlanmadı)
 
-> Web sürümü kullanıcı tarafından onaylandıktan sonraki aşamalar:
-
-1. **Genel Ders & Sınav Desteği (Sadece Kod Değil):**
-   - **Matematik, Fen Bilimleri (Fizik, Kimya, Biyoloji), Tarih, Coğrafya ve Sözel dersler** için özel soru ve anlatım şablonları.
-   - Matematik/Fen formülleri için çevrimdışı LaTeX/KaTeX denklem gösterimi, adım adım çözüm dökümü ve gerekirse grafik/şema destekli sorular.
+1. **Genel Ders & Sınav Desteği (Matematik, Fen, Tarih, Sözel):**
+   - Matematik/Fizik/Kimya formülleri için çevrimdışı LaTeX/KaTeX render, adım adım çözüm gösterimi ve şema/grafik soruları.
 2. **Ders Analizi (Konu Hakimiyeti):**
-   - Her ders ve konu başlığı altında doğruluk yüzdesi, zayıf/güçlü konular haritası ve yanlış yapılan başlıklara göre akıllı tekrar (spaced repetition) kuyruğu.
+   - Her ders ve konu başlığı altında doğruluk yüzdesi, zayıf/güçlü konular ısı haritası ve aralıklı tekrar (spaced repetition) kuyruğu.
 3. **Deneme Sınavı Analizi:**
-   - Çok dersli / gerçek süreli deneme karneleri; Net, Doğru/Yanlış/Boş oranları, soru başına harcanan süre analizi, geçmiş denemelerle gelişim grafiği ve yanlış konulardan otomatik telafi testi üretimi.
-4. **Gelişmiş Çoklu AI CLI Katmanı:**
-   - Üretim sırasında canlı akış (streaming ilerleme), CLI kota/limit algılama ve otomatik sağlayıcı devri, daha fazla yerel model (`ollama`, `codex`, yeni `gemini-cli`) hazır profili.
-5. **Fedora Native Uygulama Paketleme (Web Onayından Sonra):**
-   - Web arayüzü ve deneyim onaylandıktan sonra yerel masaüstü penceresi / RPM veya Flatpak uyumlu bağımsız Fedora uygulaması olarak paketleme.
+   - Çok dersli/gerçek süreli deneme karneleri; Net, Doğru/Yanlış/Boş oranları, soru başı süre analizi ve geçmiş denemelerle gelişim grafiği.
+4. **Canlı Akış (Streaming) & Çevrimdışı Senkronizasyon:**
+   - Üretim sırasında anlık akış gösterimi, telefon ↔ PC arasında kablosuz ilerleme/defter eşitleme.

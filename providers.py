@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Multi-CLI AI provider engine for KodLab (claude / gemini / codex / agy / custom)."""
+"""Multi-provider AI engine for KodLab.
+
+CLI providers (claude / gemini / codex / agy / custom) plus direct HTTPS API providers
+(gemini_api = Google AI Studio, claude_api = Anthropic Messages API) using only the stdlib.
+"""
 
 from __future__ import annotations
 
@@ -11,20 +15,28 @@ import shutil
 import subprocess
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import credentials
 import runner
 
 BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_PACKS_DIR = BASE_DIR / "packs"
 
 HOME = Path.home()
-PROVIDER_ORDER = ["claude", "gemini", "codex", "agy"]
+PROVIDER_ORDER = ["claude", "gemini_api", "claude_api", "gemini", "codex", "agy"]
+API_PROVIDERS = ("gemini_api", "claude_api")
+CLI_PROVIDERS = ("claude", "gemini", "codex", "agy")
 PROVIDER_NAMES = {
     "auto": "Otomatik (ilk hazır sağlayıcı)",
     "claude": "Claude Code CLI",
+    "gemini_api": "Gemini API (AI Studio)",
+    "claude_api": "Claude API (Anthropic)",
     "gemini": "Gemini CLI",
     "codex": "OpenAI Codex CLI",
     "agy": "Google Antigravity (agy)",
@@ -35,7 +47,16 @@ LOGIN_COMMANDS = {
     "gemini": "gemini",
     "codex": "codex login",
     "agy": "agy",
+    "gemini_api": "",
+    "claude_api": "",
 }
+API_KEY_FIELDS = {"gemini_api": "gemini_api_key", "claude_api": "anthropic_api_key"}
+DEFAULT_API_MODELS = {"gemini_api": "gemini-2.5-flash", "claude_api": "claude-sonnet-4-6"}
+GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
+ANTHROPIC_VERSION = "2023-06-01"
+CLAUDE_API_MAX_TOKENS = 8192
+HTTP_USER_AGENT = "KodLab/3.0"
 MAX_SOURCE_CHARS = 28000
 GEN_TIMEOUT = 120.0
 COACH_TIMEOUT = 60.0
@@ -99,6 +120,29 @@ def _build_env(binary: str | None, strip_claude: bool = False) -> dict[str, str]
     return env
 
 
+def _inject_credentials(pid: str, env: dict[str, str]) -> dict[str, str]:
+    """Put keys saved in KodLab's credential store into a CLI child's environment."""
+    try:
+        if pid == "gemini":
+            key = credentials.get_saved("gemini_api_key")
+            if key:
+                env["GEMINI_API_KEY"] = key
+            project = credentials.get_saved("google_cloud_project")
+            if project:
+                env["GOOGLE_CLOUD_PROJECT"] = project
+        elif pid == "claude":
+            key = credentials.get_saved("anthropic_api_key")
+            if key and not env.get("ANTHROPIC_API_KEY") and not _claude_oauth_present():
+                env["ANTHROPIC_API_KEY"] = key
+        elif pid == "codex":
+            key = credentials.get_saved("openai_api_key")
+            if key:
+                env["OPENAI_API_KEY"] = key
+    except OSError:
+        pass
+    return env
+
+
 # --------------------------------------------------------------------------- auth checks
 
 def _nonempty_file(path: Path) -> bool:
@@ -115,12 +159,18 @@ def _nonempty_dir(path: Path) -> bool:
         return False
 
 
+def _claude_oauth_present() -> bool:
+    return _nonempty_file(HOME / ".claude/.credentials.json")
+
+
 def _auth_status(pid: str) -> tuple[bool, str]:
     if pid == "claude":
-        if _nonempty_file(HOME / ".claude/.credentials.json"):
+        if _claude_oauth_present():
             return True, "OAuth oturumu bulundu (~/.claude/.credentials.json)."
         if os.environ.get("ANTHROPIC_API_KEY"):
             return True, "ANTHROPIC_API_KEY ortam değişkeni tanımlı."
+        if credentials.get_saved("anthropic_api_key"):
+            return True, "KodLab'a kayıtlı Anthropic API anahtarı kullanılacak."
         return False, "Oturum yok. Terminalde `claude` çalıştırıp giriş yap."
     if pid == "gemini":
         for f in ("oauth_creds.json", "google_accounts.json"):
@@ -128,13 +178,26 @@ def _auth_status(pid: str) -> tuple[bool, str]:
                 return True, f"Oturum bulundu (~/.gemini/{f})."
         if os.environ.get("GEMINI_API_KEY"):
             return True, "GEMINI_API_KEY ortam değişkeni tanımlı."
+        if credentials.get_saved("gemini_api_key"):
+            return True, "KodLab'a kayıtlı Gemini API anahtarı kullanılacak."
         return False, "Oturum yok. Terminalde `gemini` çalıştırıp Google hesabınla giriş yap."
     if pid == "codex":
         if _nonempty_file(HOME / ".codex/auth.json"):
             return True, "Oturum bulundu (~/.codex/auth.json)."
         if os.environ.get("OPENAI_API_KEY"):
             return True, "OPENAI_API_KEY ortam değişkeni tanımlı."
+        if credentials.get_saved("openai_api_key"):
+            return True, "KodLab'a kayıtlı OpenAI API anahtarı kullanılacak."
         return False, "Oturum yok. Terminalde `codex login` çalıştır."
+    if pid in API_PROVIDERS:
+        field = API_KEY_FIELDS[pid]
+        key = credentials.get_raw_secret(field)
+        if key:
+            src = "KodLab'a kayıtlı" if credentials.get_saved(field) else "ortam değişkenindeki"
+            return True, f"{src} API anahtarı kullanılacak ({credentials.mask_secret(key)}, model: {DEFAULT_API_MODELS[pid]})."
+        if pid == "gemini_api":
+            return False, "API anahtarı yok. aistudio.google.com/apikey adresinden ücretsiz anahtar alıp Ayarlar > Anahtarlar'a ekle."
+        return False, "API anahtarı yok. console.anthropic.com adresinden anahtar alıp Ayarlar > Anahtarlar'a ekle."
     if pid == "agy":
         if _nonempty_dir(HOME / ".gemini/antigravity"):
             return True, "Antigravity verisi bulundu (~/.gemini/antigravity)."
@@ -142,23 +205,45 @@ def _auth_status(pid: str) -> tuple[bool, str]:
     return False, ""
 
 
+def _is_ready(pid: str) -> bool:
+    if pid in API_PROVIDERS:
+        return _auth_status(pid)[0]
+    return find_binary(pid) is not None and _auth_status(pid)[0]
+
+
+def _ready_candidates() -> list[str]:
+    return [c for c in PROVIDER_ORDER if _is_ready(c)]
+
+
 def get_providers() -> list[dict[str, Any]]:
     providers: list[dict[str, Any]] = []
     ready: dict[str, bool] = {}
+    gemini_hint_needed = not (os.environ.get("GEMINI_API_KEY") or credentials.get_raw_secret("gemini_api_key")
+                              or credentials.get_raw_secret("google_cloud_project"))
     for pid in PROVIDER_ORDER:
-        path = find_binary(pid)
-        installed = path is not None
         authed, note = _auth_status(pid)
-        if not installed:
-            note = f"`{pid}` komutu bulunamadı. Önce CLI'yi kur."
+        if pid in API_PROVIDERS:
+            path = None
+            installed = True
+            kind = "api"
+        else:
+            path = find_binary(pid)
+            installed = path is not None
+            kind = "cli"
+            if not installed:
+                note = f"`{pid}` komutu bulunamadı. Önce CLI'yi kur."
+        if pid == "gemini" and gemini_hint_needed:
+            note = (f"{note} Google bireysel hesap girişini engellerse 'Gemini API (AI Studio)' anahtarı "
+                    "veya GOOGLE_CLOUD_PROJECT tanımlamanı öneririz.").strip()
         ready[pid] = installed and authed
         providers.append({
             "id": pid,
             "name": PROVIDER_NAMES[pid],
+            "kind": kind,
             "installed": installed,
             "authenticated": authed,
             "path": path or "",
-            "login_cmd": LOGIN_COMMANDS[pid],
+            "login_cmd": LOGIN_COMMANDS.get(pid, ""),
             "note": note,
             "recommended": False,
         })
@@ -167,19 +252,25 @@ def get_providers() -> list[dict[str, Any]]:
         if p["id"] == rec:
             p["recommended"] = True
     any_ready = rec is not None
+    others = [p for p in PROVIDER_ORDER if ready.get(p) and p != rec]
+    auto_note = f"Şu an seçilecek: {PROVIDER_NAMES[rec]}" if rec else "Hazır sağlayıcı yok."
+    if rec and others:
+        auto_note += f" (hata olursa sırayla: {', '.join(others)})"
     providers.insert(0, {
         "id": "auto",
         "name": PROVIDER_NAMES["auto"],
+        "kind": "auto",
         "installed": any_ready,
         "authenticated": any_ready,
         "path": "",
         "login_cmd": "",
-        "note": f"Şu an seçilecek: {rec}" if rec else "Hazır sağlayıcı yok.",
+        "note": auto_note,
         "recommended": False,
     })
     providers.append({
         "id": "custom",
         "name": PROVIDER_NAMES["custom"],
+        "kind": "custom",
         "installed": True,
         "authenticated": True,
         "path": "",
@@ -197,12 +288,17 @@ def resolve_provider(provider_id: str) -> tuple[str | None, str | None]:
         return "custom", None
     if pid == "auto":
         for cand in PROVIDER_ORDER:
-            if find_binary(cand) and _auth_status(cand)[0]:
+            if _is_ready(cand):
                 return cand, None
-        return None, ("Hazır yapay zekâ sağlayıcısı bulunamadı. claude, gemini, codex veya agy CLI'lerinden "
-                      "birini kurup giriş yap (Sağlayıcılar panelindeki 'Giriş yap' düğmesi).")
+        return None, ("Hazır yapay zekâ sağlayıcısı bulunamadı. Ayarlar'dan bir Gemini/Anthropic API anahtarı ekle "
+                      "ya da claude, gemini, codex veya agy CLI'lerinden birini kurup giriş yap.")
     if pid not in PROVIDER_ORDER:
         return None, f"Bilinmeyen sağlayıcı: {provider_id}"
+    if pid in API_PROVIDERS:
+        authed, note = _auth_status(pid)
+        if not authed:
+            return None, f"{PROVIDER_NAMES[pid]}: {note}"
+        return pid, None
     if not find_binary(pid):
         return None, f"`{pid}` komutu bu bilgisayarda bulunamadı. Önce kurulum gerekli."
     return pid, None
@@ -212,6 +308,9 @@ def resolve_provider(provider_id: str) -> tuple[str | None, str | None]:
 
 def open_login_terminal(provider_id: str) -> dict[str, Any]:
     pid = (provider_id or "").strip().lower()
+    if pid in API_PROVIDERS:
+        msg = f"{PROVIDER_NAMES[pid]} terminal girişi gerektirmez; API anahtarını Ayarlar > Anahtarlar bölümüne ekle."
+        return {"ok": True, "launched": False, "command": "", "message": msg}
     cmd_str = LOGIN_COMMANDS.get(pid)
     if not cmd_str:
         msg = f"Bilinmeyen sağlayıcı: {provider_id}"
@@ -223,7 +322,7 @@ def open_login_terminal(provider_id: str) -> dict[str, Any]:
     if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
         return {"ok": True, "launched": False, "command": cmd_str,
                 "message": f"Grafik ekran bulunamadı. Bir terminal açıp şunu çalıştır: {cmd_str}"}
-    env = _build_env(binary, strip_claude=(pid == "claude"))
+    env = _inject_credentials(pid, _build_env(binary, strip_claude=(pid == "claude")))
     terminals: list[tuple[str, list[str]]] = [
         ("ptyxis", ["--"]),
         ("gnome-terminal", ["--"]),
@@ -277,9 +376,9 @@ def _unknown_flag(text: str) -> bool:
 def _friendly_cli_error(pid: str, code: int, detail: str) -> str:
     low = (detail or "").lower()
     if pid == "gemini" and "no longer supported for gemini code assist for individuals" in low:
-        return ("Gemini CLI (bireysel OAuth) Google tarafından bu sürümde kapatılmış. "
-                "`GEMINI_API_KEY` ekleyebilir, `npm i -g @google/gemini-cli@latest` ile güncelleyebilir "
-                "ya da bağlı Claude CLI'yi kullanabilirsin.")
+        return ("Gemini CLI (bireysel OAuth) Google tarafından bu sürümde kapatılmış. Ayarlar'a Gemini API "
+                "anahtarı ekleyip 'Gemini API (AI Studio)' sağlayıcısını seçebilir, GOOGLE_CLOUD_PROJECT "
+                "tanımlayabilir ya da `npm i -g @google/gemini-cli@latest` ile güncelleyebilirsin.")
     if any(k in low for k in ("quota", "rate limit", "429", "resource_exhausted", "capacity")):
         return f"{pid} geçici kota veya hız sınırına takıldı. Başka bir sağlayıcı veya Özel CLI seçebilirsin. ({detail[:240]})"
     if any(k in low for k in ("not logged in", "unauthorized", "authentication", "login required", "401")):
@@ -288,8 +387,156 @@ def _friendly_cli_error(pid: str, code: int, detail: str) -> str:
     return f"{pid} hata koduyla çıktı ({code}). {detail}".strip()
 
 
+# --------------------------------------------------------------------------- direct HTTPS APIs
+
+def _api_error_message(pid: str, status: int, raw: bytes) -> str:
+    """Turn an HTTP error payload from Google / Anthropic into a short Turkish message."""
+    name = PROVIDER_NAMES.get(pid, pid)
+    detail = ""
+    code_name = ""
+    try:
+        data = json.loads(raw.decode("utf-8", errors="replace"))
+    except (json.JSONDecodeError, ValueError):
+        data = None
+    if isinstance(data, dict):
+        err = data.get("error")
+        if isinstance(err, dict):
+            detail = str(err.get("message") or "")
+            code_name = str(err.get("status") or err.get("type") or "")
+            for d in err.get("details") or []:
+                if isinstance(d, dict) and d.get("reason"):
+                    code_name = f"{code_name} {d['reason']}".strip()
+        elif isinstance(err, str):
+            detail = err
+    if not detail:
+        detail = raw.decode("utf-8", errors="replace").strip()[:300]
+    low = f"{code_name} {detail}".lower()
+    if "api_key_invalid" in low or "api key not valid" in low or "invalid x-api-key" in low or status == 401:
+        return f"{name}: API anahtarı geçersiz. Ayarlar > Anahtarlar bölümünden doğru anahtarı gir."
+    if status == 403 or "permission" in low:
+        return f"{name}: bu anahtarın bu modele/hizmete erişim izni yok. ({detail[:200]})"
+    if status == 404 or "not_found" in low:
+        return f"{name}: model bulunamadı. Model adını kontrol et. ({detail[:200]})"
+    if status == 429 or "resource_exhausted" in low or "rate_limit" in low:
+        return f"{name}: kota veya hız sınırı doldu. Biraz bekleyip yeniden dene ya da başka sağlayıcı seç. ({detail[:200]})"
+    if status == 400 and ("credit" in low or "billing" in low):
+        return f"{name}: hesapta kredi/faturalandırma sorunu var. ({detail[:200]})"
+    if status == 529 or "overloaded" in low:
+        return f"{name}: sunucu şu an aşırı yoğun. Biraz sonra yeniden dene."
+    if status >= 500:
+        return f"{name}: sunucu hatası ({status}). Biraz sonra yeniden dene."
+    return f"{name}: istek reddedildi ({status}). {detail[:300]}".strip()
+
+
+def _post_json(pid: str, url: str, payload: dict[str, Any], headers: dict[str, str],
+               timeout: float) -> tuple[dict[str, Any] | None, str | None]:
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "application/json",
+        "User-Agent": HTTP_USER_AGENT,
+        **headers,
+    })
+    name = PROVIDER_NAMES.get(pid, pid)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw = resp.read()
+    except urllib.error.HTTPError as exc:
+        try:
+            raw_err = exc.read()
+        except OSError:
+            raw_err = b""
+        return None, _api_error_message(pid, exc.code, raw_err)
+    except urllib.error.URLError as exc:
+        reason = exc.reason
+        if isinstance(reason, TimeoutError) or "timed out" in str(reason).lower():
+            return None, f"{name} {int(timeout)} sn içinde yanıt vermedi (zaman aşımı)."
+        return None, f"{name} sunucusuna bağlanılamadı. İnternet bağlantını kontrol et. ({reason})"
+    except TimeoutError:
+        return None, f"{name} {int(timeout)} sn içinde yanıt vermedi (zaman aşımı)."
+    except OSError as exc:
+        return None, f"{name} bağlantı hatası: {exc}"
+    try:
+        data = json.loads(raw.decode("utf-8", errors="replace"))
+    except (json.JSONDecodeError, ValueError):
+        return None, f"{name} geçersiz JSON yanıtı döndü."
+    if not isinstance(data, dict):
+        return None, f"{name} beklenmeyen yanıt biçimi döndü."
+    return data, None
+
+
+def _call_gemini_api(prompt: str, api_key: str, model: str, timeout: float) -> tuple[str, str | None]:
+    model = model.strip()
+    if model.startswith("models/"):
+        model = model[len("models/"):]
+    url = GEMINI_API_URL.format(model=urllib.parse.quote(model, safe="-._"))
+    payload = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+    # Key goes in a header rather than ?key= so it never shows up in URLs, proxies or error text.
+    data, err = _post_json("gemini_api", url, payload, {"x-goog-api-key": api_key}, timeout)
+    if err or data is None:
+        return "", err or "Gemini API yanıt vermedi."
+    candidates = data.get("candidates") or []
+    texts: list[str] = []
+    finish = ""
+    if candidates and isinstance(candidates[0], dict):
+        cand = candidates[0]
+        finish = str(cand.get("finishReason") or "")
+        content = cand.get("content") or {}
+        for part in content.get("parts") or [] if isinstance(content, dict) else []:
+            if isinstance(part, dict) and isinstance(part.get("text"), str) and not part.get("thought"):
+                texts.append(part["text"])
+    text = "".join(texts).strip()
+    if not text:
+        block = (data.get("promptFeedback") or {}).get("blockReason") if isinstance(data.get("promptFeedback"), dict) else None
+        if block:
+            return "", f"Gemini API istemi güvenlik filtresi nedeniyle engelledi ({block})."
+        if finish in ("SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST"):
+            return "", f"Gemini API yanıtı filtre nedeniyle kesildi ({finish})."
+        return "", f"Gemini API boş yanıt döndü{f' ({finish})' if finish else ''}."
+    return text, None
+
+
+def _call_claude_api(prompt: str, api_key: str, model: str, timeout: float) -> tuple[str, str | None]:
+    payload = {
+        "model": model.strip(),
+        "max_tokens": CLAUDE_API_MAX_TOKENS,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    headers = {"x-api-key": api_key, "anthropic-version": ANTHROPIC_VERSION}
+    data, err = _post_json("claude_api", ANTHROPIC_API_URL, payload, headers, timeout)
+    if err or data is None:
+        return "", err or "Claude API yanıt vermedi."
+    if data.get("type") == "error":
+        return "", _api_error_message("claude_api", 400, json.dumps(data).encode("utf-8"))
+    texts = [b.get("text", "") for b in data.get("content") or []
+             if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)]
+    text = "".join(texts).strip()
+    if not text:
+        stop = data.get("stop_reason") or ""
+        if stop == "refusal":
+            return "", "Claude API bu isteği yanıtlamayı reddetti."
+        return "", f"Claude API boş yanıt döndü{f' ({stop})' if stop else ''}."
+    return text, None
+
+
+def _call_api_provider(pid: str, prompt: str, model: str | None = None,
+                       timeout: float = GEN_TIMEOUT) -> dict[str, Any]:
+    api_key = credentials.get_raw_secret(API_KEY_FIELDS[pid])
+    if not api_key:
+        return {"ok": False, "provider_used": pid, "text": "", "error": f"{PROVIDER_NAMES[pid]}: {_auth_status(pid)[1]}"}
+    use_model = (model or "").strip() or DEFAULT_API_MODELS[pid]
+    if pid == "gemini_api":
+        text, err = _call_gemini_api(prompt, api_key, use_model, timeout)
+    else:
+        text, err = _call_claude_api(prompt, api_key, use_model, timeout)
+    if err:
+        return {"ok": False, "provider_used": pid, "text": "", "error": err}
+    return {"ok": True, "provider_used": pid, "text": text, "error": None}
+
+
 def _call_single_provider(pid: str, prompt: str, model: str | None = None,
                           custom_command: str | None = None, timeout: float = GEN_TIMEOUT) -> dict[str, Any]:
+    if pid in API_PROVIDERS:
+        return _call_api_provider(pid, prompt, model=model, timeout=timeout)
     with tempfile.TemporaryDirectory(prefix="kodlab_ai_") as tmpdir:
         try:
             if pid == "custom":
@@ -306,7 +553,7 @@ def _call_single_provider(pid: str, prompt: str, model: str | None = None,
                     return {"ok": False, "provider_used": pid, "text": "",
                             "error": f"`{pid}` komutu bulunamadı."}
                 if pid == "claude":
-                    env = _build_env(binary, strip_claude=True)
+                    env = _inject_credentials("claude", _build_env(binary, strip_claude=True))
                     argv = [binary, "-p", "--output-format", "text", "--no-session-persistence",
                             "--tools", "", "--strict-mcp-config", "--disable-slash-commands"]
                     if model:
@@ -321,14 +568,15 @@ def _call_single_provider(pid: str, prompt: str, model: str | None = None,
                     argv = [binary, "-p", "Yukarıdaki talimata ve verilere göre yanıt üret.", "-o", "text"]
                     if model:
                         argv += ["-m", model]
-                    env = _build_env(binary)
+                    env = _inject_credentials("gemini", _build_env(binary))
                     env["GEMINI_CLI_TRUST_WORKSPACE"] = "true"  # tmpdir is never a trusted folder
                     code, out, errout = _run(argv, prompt, env, tmpdir, timeout)
                 elif pid == "codex":
                     argv = [binary, "exec", "-"]
                     if model:
                         argv[2:2] = ["-m", model]
-                    code, out, errout = _run(argv, prompt, _build_env(binary), tmpdir, timeout)
+                    code, out, errout = _run(argv, prompt, _inject_credentials("codex", _build_env(binary)),
+                                             tmpdir, timeout)
                 else:  # agy
                     argv = [binary, "-p", prompt]
                     code, out, errout = _run(argv, None, _build_env(binary), tmpdir, timeout)
@@ -354,18 +602,20 @@ def _call_single_provider(pid: str, prompt: str, model: str | None = None,
 
 def call_provider(provider_id: str, prompt: str, model: str | None = None,
                   custom_command: str | None = None, timeout: float = GEN_TIMEOUT) -> dict[str, Any]:
-    """Returns {ok, provider_used, text, error}. In 'auto' mode, falls back across ready CLIs."""
+    """Returns {ok, provider_used, text, error}. In 'auto' mode, falls back across ready providers."""
     raw_pid = (provider_id or "auto").strip().lower()
     model = (model or "").strip() or None
     if raw_pid == "auto":
-        candidates = [c for c in PROVIDER_ORDER if find_binary(c) and _auth_status(c)[0]]
+        candidates = _ready_candidates()
         if not candidates:
             _, err = resolve_provider("auto")
             return {"ok": False, "provider_used": "auto", "text": "",
                     "error": err or "Hazır yapay zekâ sağlayıcısı bulunamadı."}
         errors: list[str] = []
         for cand in candidates:
-            res = _call_single_provider(cand, prompt, model=model, timeout=timeout)
+            # A model name is provider-specific; in auto mode let each provider use its own default.
+            res = _call_single_provider(cand, prompt, model=model if len(candidates) == 1 else None,
+                                        timeout=timeout)
             if res["ok"]:
                 return res
             errors.append(f"{cand}: {res['error']}")
@@ -380,7 +630,7 @@ def call_provider(provider_id: str, prompt: str, model: str | None = None,
 
 def test_provider(provider_id: str, model: str | None = None,
                   custom_command: str | None = None) -> dict[str, Any]:
-    """Quick live connectivity ping for a CLI provider."""
+    """Quick live connectivity ping for any provider (CLI or direct API)."""
     started = time.monotonic()
     res = call_provider(provider_id, "Yalnızca OK yaz, başka hiçbir şey yazma.",
                         model=model, custom_command=custom_command, timeout=25.0)
@@ -409,20 +659,29 @@ def extract_json(text: str) -> Any:
     candidates: list[str] = []
     for m in re.finditer(r"```(?:json|JSON)?\s*\n?(.*?)```", text, re.S):
         candidates.append(m.group(1).strip())
-    first, last = text.find("{"), text.rfind("}")
-    if first != -1 and last > first:
-        candidates.append(text[first:last + 1])
+    spans: list[tuple[int, str]] = []
+    for open_ch, close_ch in (("{", "}"), ("[", "]")):
+        first, last = text.find(open_ch), text.rfind(close_ch)
+        if first != -1 and last > first:
+            spans.append((first, text[first:last + 1]))
+    spans.sort(key=lambda item: item[0])
+    candidates.extend(chunk for _, chunk in spans)
     candidates.append(text)
     for cand in candidates:
         try:
             return json.loads(cand)
         except (json.JSONDecodeError, ValueError):
             pass
-        # Try the outermost {...} of the candidate itself (fence with prose around).
-        f, l = cand.find("{"), cand.rfind("}")
-        if f != -1 and l > f:
+        # Try the outermost {...} or [...] of the candidate itself (fence with prose around).
+        inner: list[tuple[int, str]] = []
+        for open_ch, close_ch in (("{", "}"), ("[", "]")):
+            f, l = cand.find(open_ch), cand.rfind(close_ch)
+            if f != -1 and l > f:
+                inner.append((f, cand[f:l + 1]))
+        inner.sort(key=lambda item: item[0])
+        for _, sub in inner:
             try:
-                return json.loads(cand[f:l + 1])
+                return json.loads(sub)
             except (json.JSONDecodeError, ValueError):
                 pass
     raise ValueError("Yanıtta geçerli JSON bulunamadı.")

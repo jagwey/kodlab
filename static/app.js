@@ -111,20 +111,27 @@
     genCount: 'kodlab.genCount',
     genDiff: 'kodlab.genDiff',
     packFilter: 'kodlab.packFilter',
+    activeNotebook: 'kodlab.activeNotebook',
+    nbTab: 'kodlab.nbTab',
     code: (p, q) => `kodlab.code.${p}.${q}`,
     codePrefix: (p) => `kodlab.code.${p}.`,
   };
 
-  const PROVIDER_IDS = ['auto', 'claude', 'gemini', 'codex', 'agy', 'custom'];
+  const PROVIDER_IDS = ['auto', 'claude', 'gemini_api', 'claude_api', 'gemini', 'codex', 'agy', 'custom'];
   const CLI_IDS = ['claude', 'gemini', 'codex', 'agy'];
+  const API_IDS = ['gemini_api', 'claude_api'];
+  const ENGINE_IDS = ['claude', 'gemini_api', 'claude_api', 'gemini', 'codex', 'agy'];
   const PROVIDER_LABELS = {
     auto: 'Otomatik',
     claude: 'Claude CLI',
+    gemini_api: 'Gemini API',
+    claude_api: 'Claude API',
     gemini: 'Gemini CLI',
     codex: 'Codex CLI',
     agy: 'Antigravity',
     custom: 'Özel CLI',
   };
+  const NB_TABS = ['sources', 'guide', 'flashcards', 'chat'];
   const COACH_MODE_LABELS = { hint: 'İpucu', explain_error: 'Hata açıklaması', review: 'Kod yorumu', explain_mcq: 'Şık açıklaması' };
   const DIFF_CLASS = { kolay: 'tag-green', orta: 'tag-amber', zor: 'tag-red' };
   const MODE_LABELS = { mcq: 'Çoktan Seçmeli', code: 'Kod Yazmalı', mixed: 'Karışık' };
@@ -141,7 +148,8 @@
    * DOM references (every id here exists in index.html)
    * ------------------------------------------------------------------ */
   const DOM_IDS = `
-    app brandHome appVersion globalProgress globalBar globalSolved globalPoints
+    app brandHome appVersion navStudioBtn navNotebooksBtn navNotebooksCount
+    globalProgress globalBar globalSolved globalPoints
     providersPill providersDot providersLabel cheatsheetBtn
 
     studioView heroTitle generateForm dropZone fileInput presetList sourceMeta sourceClearBtn sourceText
@@ -167,8 +175,28 @@
     resultsView resGrade resModeTag resPackName resScore resCorrect resWrong resBlank resElapsed
     resAccuracyBar resAccuracyText resRetryWrongBtn resAiWeakBtn resRestartBtn resStudioBtn resBreakdown
 
+    notebooksView nbListCount nbNewBtn nbImportNlmBtn nbNewForm nbNewTitle nbNewDesc nbNewCancelBtn
+    nbNewCreateBtn nbList nbEmpty nbEmptyNewBtn nbEmptyNlmBtn nbDetail nbTitle nbDesc nbMeta
+    nbGeneratePackBtn nbDeleteBtn nbTabSources nbTabSourcesCount nbTabGuide nbTabFlashcards
+    nbTabFlashcardsCount nbTabChat nbTabChatCount nbPanelSources nbPackBox nbPackMode nbPackCount
+    nbPackDiff nbPackFocus nbPackGenBtn nbPackLoading nbPackElapsed nbPackCancelBtn nbPackError
+    nbDropZone nbFileInput nbUrlForm nbUrlInput nbUrlAddBtn nbPresetList nbTextForm nbTextName
+    nbTextInput nbTextAddBtn nbSourcesSummary nbSourcesList nbPanelGuide nbGuideGenBtn nbGuideCopyBtn
+    nbGuideMeta nbGuideError nbGuideLoading nbGuideElapsed nbGuideEmpty nbGuideBody nbPanelFlashcards
+    nbFcCount nbFcGenBtn nbFcFilterBtn nbFcMeta nbFcError nbFcLoading nbFcElapsed nbFcProgressWrap
+    nbFcMasteryText nbFcMasteryBar nbFcEmpty nbFcDeck nbFcTopic nbFcStatusTag nbFcCounter nbFcCard
+    nbFcFront nbFcBack nbFcPrevBtn nbFcRetryBtn nbFcMasterBtn nbFcNextBtn nbFcDots nbPanelChat
+    nbChatStarters nbChatMessages nbChatEmpty nbChatForm nbChatInput nbChatSendBtn
+
     providersModal providersTitle providersRefreshBtn defaultProviderGroup providersList
-    customCommandInput defaultModelInput
+    credentialsForm credsGcloudBadge credGeminiKey credGeminiStatus credGeminiClear
+    credAnthropicKey credAnthropicStatus credAnthropicClear credOpenaiKey credOpenaiStatus credOpenaiClear
+    credGcpProject credGcpStatus credGcpClear credNlmToken credNlmStatus credNlmClear
+    credsSaveBtn credsStatusMsg customCommandInput defaultModelInput lanHostBadge lanUrlsList
+
+    nlmModal nlmTitle nlmCloudRefreshBtn nlmCloudBadge nlmOpenCredsBtn nlmCloudReason nlmCloudList
+    nlmSetupSteps nlmManualForm nlmManualTitle nlmManualText nlmManualError nlmManualSubmitBtn
+
     confirmModal confirmTitle confirmText confirmCancel confirmOk
     drawerBackdrop cheatsheetDrawer cheatsheetTitle cheatsheetTitleText cheatsheetRefresh
     cheatsheetClose cheatsheetBody toasts
@@ -188,9 +216,13 @@
   const storedGenCount = parseInt(LS.get(K.genCount, '5'), 10);
   const storedGenDiff = LS.get(K.genDiff, 'karışık');
   const storedPackFilter = LS.get(K.packFilter, 'all');
+  const storedNbTab = LS.get(K.nbTab, 'sources');
   const state = {
     view: 'studio',
     providers: [],
+    credentials: null,
+    networkInfo: null,
+    presets: [],
     packs: [],
     packCache: {},          // packId -> { pack, progress }
     packId: null,
@@ -234,6 +266,19 @@
     errLine: -1,
     renderQueued: false,
     selectSeq: 0,
+    // v3 · Notebooks
+    notebooks: [],
+    notebooksLoaded: false,
+    activeNotebookId: LS.get(K.activeNotebook, null),
+    activeNotebook: null,
+    nbTab: NB_TABS.includes(storedNbTab) ? storedNbTab : 'sources',
+    nbFcIndex: 0,
+    nbFcFlipped: false,
+    nbFcFilterUnmastered: false,
+    nbBusy: { source: false, guide: false, flashcards: false, chat: false, pack: false },
+    nbTimers: { guide: null, flashcards: null, pack: null },
+    nbPackAbort: null,
+    nbSelectSeq: 0,
   };
 
   const resultKey = (p, q) => `${p}/${q}`;
@@ -739,30 +784,52 @@
   function showView(v) {
     state.view = v;
     D.studioView.hidden = v !== 'studio';
+    D.notebooksView.hidden = v !== 'notebooks';
     D.playerView.hidden = v !== 'player';
     D.resultsView.hidden = v !== 'results';
+    D.navStudioBtn.setAttribute('aria-pressed', v === 'studio' ? 'true' : 'false');
+    D.navNotebooksBtn.setAttribute('aria-pressed', v === 'notebooks' ? 'true' : 'false');
     document.body.dataset.view = v;
     const scroller = v === 'studio' ? D.studioView : v === 'results' ? D.resultsView : null;
     if (scroller) scroller.scrollTop = 0;
   }
 
+  async function leaveActiveExamIfAny(targetLabel) {
+    if (!examActive()) return true;
+    const ok = await confirmDialog({
+      title: 'Sınav sürüyor',
+      text: `${targetLabel} ekranına geçersen sınav iptal edilir: süre durur ve puan hesaplanmaz. Cevap taslakların saklanır.`,
+      okText: 'Sınavı İptal Et',
+      cancelText: 'Sınava Dön',
+      danger: true,
+    });
+    if (!ok) return false;
+    abandonExam();
+    return true;
+  }
+
   async function goStudio() {
     if (state.view === 'studio') return;
-    if (examActive()) {
-      const ok = await confirmDialog({
-        title: 'Sınav sürüyor',
-        text: 'Stüdyoya dönersen sınav iptal edilir: süre durur ve puan hesaplanmaz. Cevap taslakların saklanır.',
-        okText: 'Sınavı İptal Et',
-        cancelText: 'Sınava Dön',
-        danger: true,
-      });
-      if (!ok) return;
-      abandonExam();
-    }
+    if (!(await leaveActiveExamIfAny('Stüdyo'))) return;
     await flushSave();
     showView('studio');
     renderPackGrid();
     updateGlobalProgress();
+  }
+
+  async function goNotebooks() {
+    if (state.view === 'notebooks') return;
+    if (!(await leaveActiveExamIfAny('Çalışma Defterleri'))) return;
+    await flushSave();
+    showView('notebooks');
+    renderNbPresets();
+    if (!state.notebooksLoaded) await loadNotebooks();
+    else if (!state.activeNotebook && state.notebooks.length) {
+      const target = (state.activeNotebookId && state.notebooks.some((n) => n.id === state.activeNotebookId))
+        ? state.activeNotebookId
+        : state.notebooks[0].id;
+      await selectNotebook(target);
+    } else renderNotebooksList();
   }
 
   /* ------------------------------------------------------------------ *
@@ -2116,9 +2183,20 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * AI providers
+   * AI providers, API credentials & LAN info
    * ------------------------------------------------------------------ */
-  function cliProviders() { return state.providers.filter((p) => CLI_IDS.includes(p.id)); }
+  function isApiProvider(p) {
+    return !!p && (p.kind === 'api' || API_IDS.includes(p.id));
+  }
+
+  function engineProviders() {
+    return state.providers.filter((p) => ENGINE_IDS.includes(p.id) || p.kind === 'cli' || p.kind === 'api');
+  }
+
+  function isProviderReady(p) {
+    if (!p) return false;
+    return isApiProvider(p) ? !!p.authenticated : !!(p.installed && p.authenticated);
+  }
 
   async function loadProviders() {
     D.providersRefreshBtn.disabled = true;
@@ -2139,22 +2217,23 @@
 
   function providerStatus(p) {
     if (!p) return 'off';
+    if (isApiProvider(p)) return p.authenticated ? 'ok' : 'warn';
     if (p.installed && p.authenticated) return 'ok';
     if (p.installed) return 'warn';
     return 'off';
   }
 
   function updateProvidersPill() {
-    const clis = cliProviders();
-    const ready = clis.filter((p) => p.installed && p.authenticated);
-    const installed = clis.filter((p) => p.installed);
+    const engines = engineProviders();
+    const ready = engines.filter(isProviderReady);
+    const installed = engines.filter((p) => p.installed || isApiProvider(p));
     D.providersDot.className = 'status-dot ' + (ready.length ? 'ok' : installed.length ? 'warn' : 'off');
     let label = providerLabel(state.provider);
-    if (state.provider === 'auto' && ready.length) label = `Otomatik · ${ready[0].name || providerLabel(ready[0].id)}`;
+    if (state.provider === 'auto' && ready.length) label = `Otomatik · ${providerLabel(ready[0].id)}`;
     D.providersLabel.textContent = label;
     D.providersPill.title = ready.length
-      ? `Bağlı: ${ready.map((p) => p.name || p.id).join(', ')}`
-      : (state.providers.length ? 'Hazır AI CLI yok. Kurulum ve giriş için tıkla.' : 'AI CLI durumu bilinmiyor.');
+      ? `Bağlı: ${ready.map((p) => p.name || providerLabel(p.id)).join(', ')}`
+      : (state.providers.length ? 'Hazır AI sağlayıcı yok. CLI girişi veya API anahtarı eklemek için tıkla.' : 'AI durumu bilinmiyor.');
     D.coachProvider.textContent = providerLabel(state.provider);
     renderGenProviderPills();
   }
@@ -2175,7 +2254,7 @@
       const p = state.providers.find((x) => x.id === id);
       const on = id === state.provider;
       const b = h('button', { type: 'button', role: 'radio', 'aria-checked': on ? 'true' : 'false', title: p && p.note ? p.note : '' });
-      if (CLI_IDS.includes(id)) b.append(h('span', { class: `status-dot ${providerStatus(p)}` }));
+      if (ENGINE_IDS.includes(id)) b.append(h('span', { class: `status-dot ${providerStatus(p)}` }));
       b.append(PROVIDER_LABELS[id]);
       b.addEventListener('click', () => setDefaultProvider(id));
       g.append(b);
@@ -2190,10 +2269,17 @@
 
   const providerTests = {};
 
+  function focusCredInputForProvider(pid) {
+    const el = pid === 'gemini_api' ? D.credGeminiKey : pid === 'claude_api' ? D.credAnthropicKey : null;
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setTimeout(() => el.focus({ preventScroll: true }), 180);
+  }
+
   function renderProvidersList() {
     const list = D.providersList;
-    const clis = cliProviders();
-    if (!clis.length) {
+    const engines = engineProviders();
+    if (!engines.length) {
       if (state.providers.length || !list.querySelector('.callout-error')) {
         list.replaceChildren(h('div', { class: 'muted small' }, 'Sağlayıcı bilgisi yok.'));
       }
@@ -2202,15 +2288,24 @@
     const auto = state.providers.find((p) => p.id === 'auto');
     const nodes = [];
     if (auto && auto.note) nodes.push(h('p', { class: 'muted small' }, h('strong', null, 'Otomatik: '), auto.note));
-    for (const p of clis) {
+    for (const p of engines) {
+      const apiMode = isApiProvider(p);
       const st = providerStatus(p);
-      const badge = st === 'ok'
-        ? h('span', { class: 'tag tag-green' }, icon('check'), 'Bağlı & Hazır')
-        : st === 'warn'
-          ? h('span', { class: 'tag tag-amber' }, icon('key'), 'Kurulu (Giriş Gerekli)')
-          : h('span', { class: 'tag tag-muted' }, icon('x'), 'Kurulu Değil');
+      const badge = apiMode
+        ? (st === 'ok'
+            ? h('span', { class: 'tag tag-green' }, icon('check'), 'Anahtar Hazır')
+            : h('span', { class: 'tag tag-amber' }, icon('key'), 'Anahtar Gerekli'))
+        : (st === 'ok'
+            ? h('span', { class: 'tag tag-green' }, icon('check'), 'Bağlı & Hazır')
+            : st === 'warn'
+              ? h('span', { class: 'tag tag-amber' }, icon('key'), 'Kurulu (Giriş Gerekli)')
+              : h('span', { class: 'tag tag-muted' }, icon('x'), 'Kurulu Değil'));
+      const kindTag = apiMode
+        ? h('span', { class: 'tag tag-sky' }, 'API')
+        : h('span', { class: 'tag tag-muted' }, 'CLI');
       const head = h('div', { class: 'provider-card-head' },
         h('strong', null, h('span', { class: `status-dot ${st}` }), p.name || providerLabel(p.id)),
+        kindTag,
         badge,
         p.recommended ? h('span', { class: 'tag tag-violet' }, 'Önerilen') : null,
         h('span', { class: 'bar-spacer' }),
@@ -2226,12 +2321,17 @@
       if (p.login_cmd) kv.append(...kvRow('Giriş', p.login_cmd));
       if (kv.childNodes.length) card.append(kv);
       const actions = h('div', { class: 'provider-actions' });
-      if (p.installed && p.login_cmd) {
+      if (apiMode && !p.authenticated) {
+        const kb = h('button', { class: 'btn btn-sm btn-secondary', type: 'button' }, icon('key'), 'Anahtar Gir');
+        kb.addEventListener('click', () => focusCredInputForProvider(p.id));
+        actions.append(kb);
+      }
+      if (!apiMode && p.installed && p.login_cmd) {
         const b = h('button', { class: `btn btn-sm ${st === 'ok' ? 'btn-ghost' : 'btn-secondary'}`, type: 'button' }, icon('terminal'), 'Terminalde Giriş Aç');
         b.addEventListener('click', () => openLogin(p, b));
         actions.append(b);
       }
-      if (p.installed) {
+      if (apiMode ? p.authenticated : p.installed) {
         const tb = h('button', { class: 'btn btn-sm btn-ghost', type: 'button' }, icon('flask'), 'Test Et');
         tb.addEventListener('click', () => testProviderConnection(p, tb));
         actions.append(tb);
@@ -2263,7 +2363,7 @@
     });
     if (r.ok) {
       const sec = ((r.elapsed_ms || 0) / 1000).toFixed(1);
-      providerTests[p.id] = { ok: true, text: `✓ Çalışıyor (${sec} sn)` };
+      providerTests[p.id] = { ok: true, text: `✓ Çalışıyor (${sec} sn)${r.message ? ` · ${r.message}` : ''}` };
     } else {
       providerTests[p.id] = { ok: false, text: r.error || 'Bağlantı testi başarısız.' };
     }
@@ -2284,13 +2384,135 @@
     }
   }
 
-  function openProviders() {
+  function renderCredentials(creds) {
+    state.credentials = creds || null;
+    if (!creds) return;
+    const setSecretRow = (info, inputEl, statusEl, clearBtn) => {
+      const isSet = !!(info && info.set);
+      statusEl.textContent = isSet ? `Ayarlı (${info.masked || '****'})` : 'Ayarlanmadı';
+      statusEl.className = `tag ${isSet ? 'tag-green' : 'tag-muted'}`;
+      clearBtn.hidden = !isSet;
+      inputEl.value = '';
+      if (isSet && info.masked) inputEl.placeholder = `Kayıtlı: ${info.masked} (değiştirmek için yenisini gir)`;
+    };
+    setSecretRow(creds.gemini_api_key, D.credGeminiKey, D.credGeminiStatus, D.credGeminiClear);
+    setSecretRow(creds.anthropic_api_key, D.credAnthropicKey, D.credAnthropicStatus, D.credAnthropicClear);
+    setSecretRow(creds.openai_api_key, D.credOpenaiKey, D.credOpenaiStatus, D.credOpenaiClear);
+    setSecretRow(creds.notebooklm_oauth_token, D.credNlmToken, D.credNlmStatus, D.credNlmClear);
+
+    const gcp = String(creds.google_cloud_project || '').trim();
+    D.credGcpProject.value = gcp;
+    D.credGcpStatus.textContent = gcp ? gcp : 'Ayarlanmadı';
+    D.credGcpStatus.className = `tag ${gcp ? 'tag-green' : 'tag-muted'}`;
+    D.credGcpClear.hidden = !gcp;
+
+    D.credsGcloudBadge.textContent = creds.gcloud_available ? 'gcloud CLI mevcut' : 'gcloud CLI yok';
+    D.credsGcloudBadge.className = `tag ${creds.gcloud_available ? 'tag-green' : 'tag-muted'}`;
+  }
+
+  async function loadCredentials() {
+    const r = await api('/api/credentials');
+    if (!r.ok) {
+      D.credsStatusMsg.textContent = r.error || 'Kimlik bilgileri okunamadı.';
+      return;
+    }
+    D.credsStatusMsg.textContent = '';
+    renderCredentials(r.credentials);
+  }
+
+  async function saveCredentials(e) {
+    if (e) e.preventDefault();
+    const payload = {};
+    const gk = D.credGeminiKey.value.trim();
+    const ak = D.credAnthropicKey.value.trim();
+    const ok = D.credOpenaiKey.value.trim();
+    const nt = D.credNlmToken.value.trim();
+    const gcp = D.credGcpProject.value.trim();
+    const prevGcp = String((state.credentials && state.credentials.google_cloud_project) || '').trim();
+
+    if (gk) payload.gemini_api_key = gk;
+    if (ak) payload.anthropic_api_key = ak;
+    if (ok) payload.openai_api_key = ok;
+    if (nt) payload.notebooklm_oauth_token = nt;
+    if (gcp !== prevGcp) payload.google_cloud_project = gcp;
+
+    if (!Object.keys(payload).length) {
+      D.credsStatusMsg.textContent = 'Değişiklik yapılmadı.';
+      return;
+    }
+
+    setRunBusy(D.credsSaveBtn, true);
+    D.credsStatusMsg.textContent = 'Kaydediliyor…';
+    const r = await api('/api/credentials', { method: 'POST', body: payload });
+    setRunBusy(D.credsSaveBtn, false);
+    if (!r.ok) {
+      D.credsStatusMsg.textContent = r.error || 'Kaydedilemedi.';
+      toast('error', 'Anahtarlar kaydedilemedi', r.error || '');
+      return;
+    }
+    renderCredentials(r.credentials);
+    D.credsStatusMsg.textContent = 'Kaydedildi.';
+    toast('success', 'Kimlik bilgileri güncellendi', 'AI sağlayıcıları yenileniyor…', { timeout: 2600 });
+    loadProviders();
+  }
+
+  async function clearCredentialField(field, label) {
+    const r = await api('/api/credentials', { method: 'POST', body: { [field]: '' } });
+    if (!r.ok) {
+      toast('error', `${label} silinemedi`, r.error || '');
+      return;
+    }
+    renderCredentials(r.credentials);
+    D.credsStatusMsg.textContent = `${label} temizlendi.`;
+    toast('info', `${label} temizlendi`, '', { timeout: 2200 });
+    loadProviders();
+  }
+
+  async function loadNetworkInfo() {
+    const r = await api('/api/network-info');
+    if (!r.ok) {
+      D.lanHostBadge.textContent = 'bilinmiyor';
+      D.lanUrlsList.replaceChildren(h('div', { class: 'muted small' }, r.error || 'Ağ bilgisi alınamadı.'));
+      return;
+    }
+    state.networkInfo = r;
+    D.lanHostBadge.textContent = `${r.host || '127.0.0.1'}:${r.port || 8765}`;
+    const urls = Array.isArray(r.lan_urls) ? r.lan_urls.filter(Boolean) : [];
+    if (!urls.length) {
+      D.lanUrlsList.replaceChildren(
+        h('div', { class: 'muted small' },
+          'LAN adresi bulunamadı veya sunucu yalnızca yerel bağlantıya (127.0.0.1) açık. Telefondan bağlanmak için sunucuyu ',
+          h('code', { class: 'inline-code' }, '--host 0.0.0.0'), ' ile başlat.'));
+      return;
+    }
+    D.lanUrlsList.replaceChildren(...urls.map((url) => {
+      const copyBtn = h('button', { class: 'icon-btn', type: 'button', title: 'Adresi kopyala', 'aria-label': `${url} kopyala` }, icon('copy'));
+      copyBtn.addEventListener('click', () => copyText(url));
+      return h('div', { class: 'lan-url-row' },
+        icon('wifi', 'icon dim'),
+        h('a', { class: 'mono', href: url, target: '_blank', rel: 'noopener noreferrer', title: url }, url),
+        copyBtn);
+    }));
+  }
+
+  function openProviders({ focusCred = null } = {}) {
     D.customCommandInput.value = state.customCommand;
     D.defaultModelInput.value = state.model;
     renderDefaultProviderGroup();
     renderProvidersList();
     openModal('providersModal');
     loadProviders();
+    loadCredentials();
+    loadNetworkInfo();
+    if (focusCred) {
+      setTimeout(() => {
+        const el = $(focusCred);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          el.focus({ preventScroll: true });
+        }
+      }, 220);
+    }
   }
 
   /** Common AI request fields. Returns null when the custom command is missing. */
@@ -2372,10 +2594,10 @@
         role: 'radio',
         'aria-checked': on ? 'true' : 'false',
         disabled: state.genBusy,
-        title: p && p.note ? p.note : (id === 'auto' ? 'Hazır olan ilk CLI kullanılır' : PROVIDER_LABELS[id]),
+        title: p && p.note ? p.note : (id === 'auto' ? 'Hazır olan ilk sağlayıcı kullanılır' : PROVIDER_LABELS[id]),
       });
-      if (CLI_IDS.includes(id)) b.append(h('span', { class: `status-dot ${providerStatus(p)}` }));
-      else if (id === 'auto') b.append(h('span', { class: `status-dot ${cliProviders().some((x) => x.installed && x.authenticated) ? 'ok' : 'off'}` }));
+      if (ENGINE_IDS.includes(id)) b.append(h('span', { class: `status-dot ${providerStatus(p)}` }));
+      else if (id === 'auto') b.append(h('span', { class: `status-dot ${engineProviders().some(isProviderReady) ? 'ok' : 'off'}` }));
       else b.append(h('span', { class: `status-dot ${state.customCommand.trim() ? 'ok' : 'off'}` }));
       b.append(PROVIDER_LABELS[id]);
       b.addEventListener('click', () => { if (!state.genBusy) setDefaultProvider(id); });
@@ -2431,12 +2653,15 @@
     const r = await api('/api/preset-notes');
     if (!r.ok) {
       D.presetList.replaceChildren(h('span', { class: 'muted small' }, 'Hazır notlar yüklenemedi.'));
+      renderNbPresets();
       return;
     }
     state.presetsLoaded = true;
     const presets = Array.isArray(r.presets) ? r.presets : [];
+    state.presets = presets;
     if (!presets.length) {
       D.presetList.replaceChildren(h('span', { class: 'muted small' }, 'Hazır not bulunamadı.'));
+      renderNbPresets();
       return;
     }
     D.presetList.replaceChildren(...presets.map((p) => {
@@ -2446,6 +2671,7 @@
       b.addEventListener('click', () => loadPreset(p, b));
       return b;
     }));
+    renderNbPresets();
   }
 
   async function loadPreset(p, btn) {
@@ -3007,12 +3233,961 @@
 
 
   /* ------------------------------------------------------------------ *
+   * v3 · Study Notebooks (NotebookLM-style) & Cloud Import
+   * ------------------------------------------------------------------ */
+  const SOURCE_KIND_LABELS = {
+    file: 'Dosya',
+    url: 'Web URL',
+    text: 'Metin',
+    notebooklm: 'NotebookLM',
+  };
+
+  function nbSummaryFromFull(nb) {
+    const sources = Array.isArray(nb.sources) ? nb.sources : [];
+    const flashcards = Array.isArray(nb.flashcards) ? nb.flashcards : [];
+    const chat = Array.isArray(nb.chat) ? nb.chat : [];
+    const totalChars = Number.isFinite(Number(nb.total_chars))
+      ? Number(nb.total_chars)
+      : sources.reduce((a, s) => a + (Number(s.chars) || String(s.text || '').length), 0);
+    const guideMd = typeof nb.study_guide === 'string'
+      ? nb.study_guide
+      : (nb.study_guide && typeof nb.study_guide.markdown === 'string' ? nb.study_guide.markdown : '');
+    return {
+      id: nb.id,
+      title: nb.title || 'Adsız Defter',
+      description: nb.description || '',
+      source_count: Number.isFinite(Number(nb.source_count)) ? Number(nb.source_count) : sources.length,
+      total_chars: totalChars,
+      flashcard_count: Number.isFinite(Number(nb.flashcard_count)) ? Number(nb.flashcard_count) : flashcards.length,
+      mastered_count: Number.isFinite(Number(nb.mastered_count)) ? Number(nb.mastered_count) : flashcards.filter((c) => c && c.mastered).length,
+      has_study_guide: typeof nb.has_study_guide === 'boolean' ? nb.has_study_guide : !!guideMd.trim(),
+      chat_count: Number.isFinite(Number(nb.chat_count)) ? Number(nb.chat_count) : chat.length,
+      updated_at: nb.updated_at || new Date().toISOString(),
+    };
+  }
+
+  function syncActiveNotebookIntoList() {
+    const nb = state.activeNotebook;
+    if (!nb || !nb.id) return;
+    const sum = nbSummaryFromFull(nb);
+    const idx = state.notebooks.findIndex((x) => x.id === nb.id);
+    if (idx >= 0) state.notebooks[idx] = { ...state.notebooks[idx], ...sum };
+    else state.notebooks.unshift(sum);
+    renderNotebooksList();
+  }
+
+  function updateNotebooksCountBadges() {
+    const n = String(state.notebooks.length);
+    D.navNotebooksCount.textContent = n;
+    D.nbListCount.textContent = n;
+  }
+
+  async function loadNotebooks({ selectId = null, keepActive = false } = {}) {
+    const r = await api('/api/notebooks');
+    if (!r.ok) {
+      if (state.view === 'notebooks') {
+        D.nbList.replaceChildren(h('div', { class: 'callout callout-error' }, r.error || 'Defterler yüklenemedi.'));
+      }
+      return false;
+    }
+    state.notebooksLoaded = true;
+    state.notebooks = Array.isArray(r.notebooks) ? r.notebooks : [];
+    renderNotebooksList();
+
+    const targetId = selectId || (keepActive ? state.activeNotebookId : null) || state.activeNotebookId;
+    if (targetId && state.notebooks.some((n) => n.id === targetId)) {
+      if (!keepActive || !state.activeNotebook || state.activeNotebook.id !== targetId) {
+        if (state.view === 'notebooks' || selectId) await selectNotebook(targetId);
+      }
+    } else if (state.notebooks.length) {
+      if (state.view === 'notebooks') await selectNotebook(state.notebooks[0].id);
+    } else {
+      state.activeNotebookId = null;
+      state.activeNotebook = null;
+      LS.del(K.activeNotebook);
+      renderActiveNotebook();
+    }
+    return true;
+  }
+
+  function renderNotebooksList() {
+    updateNotebooksCountBadges();
+    if (!state.notebooks.length) {
+      D.nbList.replaceChildren(h('div', { class: 'muted small nb-list-placeholder' }, 'Henüz defter yok. "+ Yeni Defter" ile başla.'));
+      return;
+    }
+    D.nbList.replaceChildren(...state.notebooks.map((nb) => {
+      const active = nb.id === state.activeNotebookId;
+      const srcCount = Number(nb.source_count) || 0;
+      const fcCount = Number(nb.flashcard_count) || 0;
+      const mastCount = Number(nb.mastered_count) || 0;
+      const item = h('button', {
+        type: 'button',
+        class: `nb-item${active ? ' active' : ''}`,
+        role: 'listitem',
+        'aria-current': active ? 'true' : null,
+        dataset: { nbId: nb.id },
+      },
+      h('div', { class: 'nb-item-top' },
+        h('span', { class: 'nb-item-title', title: nb.title || '' }, nb.title || 'Adsız Defter'),
+        nb.has_study_guide ? h('span', { class: 'tag tag-green', title: 'Çalışma rehberi hazır' }, icon('book')) : null),
+      h('div', { class: 'nb-item-meta mono' },
+        h('span', null, icon('layers'), `${srcCount} kaynak`),
+        fcCount ? h('span', null, icon('cards'), `${mastCount}/${fcCount}`) : null,
+        Number(nb.total_chars) ? h('span', null, `${fmtNum(nb.total_chars)} kr`) : null));
+      item.addEventListener('click', () => selectNotebook(nb.id));
+      return item;
+    }));
+  }
+
+  async function selectNotebook(id) {
+    if (!id) return;
+    const seq = ++state.nbSelectSeq;
+    state.activeNotebookId = id;
+    LS.set(K.activeNotebook, id);
+    renderNotebooksList();
+
+    const r = await api(`/api/notebooks/${encodeURIComponent(id)}`);
+    if (seq !== state.nbSelectSeq) return;
+    if (!r.ok || !r.notebook) {
+      toast('error', 'Defter açılamadı', r.error || 'Bilinmeyen hata.');
+      return;
+    }
+    state.activeNotebook = r.notebook;
+    state.nbFcIndex = 0;
+    state.nbFcFlipped = false;
+    D.nbPackError.hidden = true;
+    D.nbGuideError.hidden = true;
+    D.nbFcError.hidden = true;
+    syncActiveNotebookIntoList();
+    renderActiveNotebook();
+  }
+
+  function showNewNotebookForm(show) {
+    D.nbNewForm.hidden = !show;
+    if (show) {
+      D.nbNewTitle.value = '';
+      D.nbNewDesc.value = '';
+      requestAnimationFrame(() => D.nbNewTitle.focus({ preventScroll: true }));
+    }
+  }
+
+  async function submitNewNotebook(e) {
+    if (e) e.preventDefault();
+    const title = D.nbNewTitle.value.trim();
+    const description = D.nbNewDesc.value.trim();
+    if (!title) {
+      D.nbNewTitle.focus();
+      return;
+    }
+    setRunBusy(D.nbNewCreateBtn, true);
+    const body = { title };
+    if (description) body.description = description;
+    const r = await api('/api/notebooks', { method: 'POST', body });
+    setRunBusy(D.nbNewCreateBtn, false);
+    if (!r.ok || !r.notebook) {
+      toast('error', 'Defter oluşturulamadı', r.error || '');
+      return;
+    }
+    showNewNotebookForm(false);
+    state.activeNotebook = r.notebook;
+    state.activeNotebookId = r.notebook.id;
+    LS.set(K.activeNotebook, r.notebook.id);
+    syncActiveNotebookIntoList();
+    renderActiveNotebook();
+    switchNbTab('sources');
+    toast('success', 'Defter oluşturuldu', r.notebook.title, { timeout: 2400 });
+  }
+
+  async function deleteActiveNotebook() {
+    const nb = state.activeNotebook;
+    if (!nb) return;
+    const ok = await confirmDialog({
+      title: 'Defter silinsin mi?',
+      text: `"${nb.title}" defteri ve içindeki tüm kaynaklar, çalışma rehberi, flashcard'lar ve sohbet geçmişi kalıcı olarak silinecek.`,
+      okText: 'Sil',
+      danger: true,
+    });
+    if (!ok) return;
+    const r = await api(`/api/notebooks/${encodeURIComponent(nb.id)}`, { method: 'DELETE' });
+    if (!r.ok) {
+      toast('error', 'Defter silinemedi', r.error || '');
+      return;
+    }
+    toast('success', 'Defter silindi', nb.title);
+    state.activeNotebook = null;
+    state.activeNotebookId = null;
+    LS.del(K.activeNotebook);
+    await loadNotebooks();
+  }
+
+  function switchNbTab(tab) {
+    if (!NB_TABS.includes(tab)) return;
+    state.nbTab = tab;
+    LS.set(K.nbTab, tab);
+    const map = {
+      sources: [D.nbTabSources, D.nbPanelSources],
+      guide: [D.nbTabGuide, D.nbPanelGuide],
+      flashcards: [D.nbTabFlashcards, D.nbPanelFlashcards],
+      chat: [D.nbTabChat, D.nbPanelChat],
+    };
+    for (const [k, [tabBtn, panel]] of Object.entries(map)) {
+      const on = k === tab;
+      tabBtn.classList.toggle('active', on);
+      tabBtn.setAttribute('aria-selected', on ? 'true' : 'false');
+      panel.hidden = !on;
+    }
+    if (tab === 'chat') {
+      requestAnimationFrame(() => { D.nbChatMessages.scrollTop = D.nbChatMessages.scrollHeight; });
+    }
+  }
+
+  function renderActiveNotebook() {
+    const nb = state.activeNotebook;
+    D.nbEmpty.hidden = !!nb;
+    D.nbDetail.hidden = !nb;
+    if (!nb) return;
+
+    const sources = Array.isArray(nb.sources) ? nb.sources : [];
+    const flashcards = Array.isArray(nb.flashcards) ? nb.flashcards : [];
+    const chat = normalizeNbChat(nb.chat);
+    const sum = nbSummaryFromFull(nb);
+
+    D.nbTitle.textContent = nb.title || 'Adsız Defter';
+    D.nbDesc.textContent = nb.description || '';
+    D.nbDesc.hidden = !nb.description;
+
+    const badges = [
+      h('span', { class: 'tag' }, icon('layers'), `${sources.length} kaynak`),
+      h('span', { class: 'tag tag-muted mono' }, `${fmtNum(sum.total_chars)} karakter`),
+    ];
+    if (sum.has_study_guide) badges.push(h('span', { class: 'tag tag-green' }, icon('book'), 'Rehber hazır'));
+    if (flashcards.length) {
+      badges.push(h('span', { class: 'tag tag-violet' }, icon('cards'), `${sum.mastered_count}/${flashcards.length} kart`));
+    }
+    D.nbMeta.replaceChildren(...badges);
+
+    D.nbTabSourcesCount.textContent = String(sources.length);
+    D.nbTabFlashcardsCount.textContent = String(flashcards.length);
+    D.nbTabChatCount.textContent = String(chat.length);
+
+    renderNbPresets();
+    renderNbSources();
+    renderNbGuide();
+    renderNbFlashcards();
+    renderNbChat();
+    switchNbTab(state.nbTab);
+  }
+
+  function renderNbPresets() {
+    if (!D.nbPresetList) return;
+    if (!state.presets.length) {
+      D.nbPresetList.replaceChildren(h('span', { class: 'muted small' }, state.presetsLoaded ? 'Hazır not yok.' : 'Yükleniyor…'));
+      return;
+    }
+    D.nbPresetList.replaceChildren(...state.presets.map((p) => {
+      const b = h('button', { class: 'preset-btn', type: 'button', title: `${p.name || p.filename} kaynağını deftere ekle` },
+        icon('plus'), h('span', null, p.name || p.filename || p.id));
+      b.addEventListener('click', () => addNotebookPreset(p, b));
+      return b;
+    }));
+  }
+
+  /* ---------- Notebooks · Sources ---------- */
+  function renderNbSources() {
+    const nb = state.activeNotebook;
+    if (!nb) return;
+    const sources = Array.isArray(nb.sources) ? nb.sources : [];
+    const totalChars = sources.reduce((a, s) => a + (Number(s.chars) || String(s.text || '').length), 0);
+    D.nbSourcesSummary.textContent = `${sources.length} kaynak · ${fmtNum(totalChars)} karakter`;
+
+    if (!sources.length) {
+      D.nbSourcesList.replaceChildren(
+        h('div', { class: 'nb-panel-empty' },
+          icon('layers', 'icon icon-lg dim'),
+          h('p', null, 'Bu defterde henüz kaynak yok. Dosya bırak, URL ekle, hazır not seç ya da metin yapıştır.')));
+      return;
+    }
+
+    D.nbSourcesList.replaceChildren(...sources.map((src) => {
+      const kind = String(src.kind || 'text').toLowerCase();
+      const kindCls = kind === 'file' ? 'tag-amber' : kind === 'url' ? 'tag-sky' : kind === 'notebooklm' ? 'tag-green' : 'tag-violet';
+      const chars = Number(src.chars) || String(src.text || '').length;
+      const preview = String(src.preview || src.text || src.url || '').trim().replace(/\s+/g, ' ');
+      const del = h('button', { class: 'icon-btn danger-hover', type: 'button', title: 'Kaynağı sil', 'aria-label': `${src.name || 'Kaynak'} sil` }, icon('trash'));
+      del.addEventListener('click', () => deleteNotebookSource(src.id, src.name || 'Kaynak'));
+
+      return h('article', { class: 'nb-source-card' },
+        h('div', { class: 'nb-source-head' },
+          h('span', { class: `tag ${kindCls}` }, SOURCE_KIND_LABELS[kind] || kind),
+          h('span', { class: 'nb-source-name', title: src.name || src.url || '' }, src.name || src.filename || src.url || 'Kaynak'),
+          h('span', { class: 'muted small mono' }, `${fmtNum(chars)} kr`),
+          del),
+        preview ? h('p', { class: 'nb-source-preview' }, preview.slice(0, 260)) : null);
+    }));
+  }
+
+  async function postNotebookSource(payload, label) {
+    const nb = state.activeNotebook;
+    if (!nb) return null;
+    const r = await api(`/api/notebooks/${encodeURIComponent(nb.id)}/sources`, { method: 'POST', body: payload });
+    if (!r.ok) {
+      toast('error', `${label || 'Kaynak'} eklenemedi`, r.error || '');
+      return null;
+    }
+    if (r.notebook) {
+      state.activeNotebook = r.notebook;
+      syncActiveNotebookIntoList();
+      renderActiveNotebook();
+    } else {
+      await selectNotebook(nb.id);
+    }
+    return r;
+  }
+
+  async function addNotebookFiles(fileList) {
+    const nb = state.activeNotebook;
+    if (!nb || !fileList || !fileList.length || state.nbBusy.source) return;
+    const files = Array.from(fileList);
+    state.nbBusy.source = true;
+    D.nbDropZone.classList.add('busy');
+    let added = 0;
+    try {
+      for (const file of files) {
+        if (file.size > 20 * 1024 * 1024) {
+          toast('warn', 'Dosya atlandı', `${file.name} çok büyük (${fmtBytes(file.size)}, maks. 20 MB).`);
+          continue;
+        }
+        const dataUrl = await readAsDataURL(file);
+        const comma = dataUrl.indexOf(',');
+        const b64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+        const r = await postNotebookSource({ kind: 'file', filename: file.name, name: file.name, content_base64: b64 }, file.name);
+        if (r) added++;
+      }
+      if (added) toast('success', `${added} dosya eklendi`, nb.title, { timeout: 2600 });
+    } catch (err) {
+      toast('error', 'Dosya okunamadı', (err && err.message) || '');
+    } finally {
+      state.nbBusy.source = false;
+      D.nbDropZone.classList.remove('busy');
+      D.nbFileInput.value = '';
+    }
+  }
+
+  async function addNotebookUrl(e) {
+    if (e) e.preventDefault();
+    const nb = state.activeNotebook;
+    if (!nb || state.nbBusy.source) return;
+    const url = D.nbUrlInput.value.trim();
+    if (!url) return;
+    state.nbBusy.source = true;
+    setRunBusy(D.nbUrlAddBtn, true);
+    const r = await postNotebookSource({ kind: 'url', url }, 'URL');
+    state.nbBusy.source = false;
+    setRunBusy(D.nbUrlAddBtn, false);
+    if (r) {
+      D.nbUrlInput.value = '';
+      toast('success', 'URL kaynağı eklendi', (r.source && r.source.name) || url, { timeout: 2600 });
+    }
+  }
+
+  async function addNotebookPreset(p, btn) {
+    const nb = state.activeNotebook;
+    if (!nb || state.nbBusy.source) return;
+    state.nbBusy.source = true;
+    btn.disabled = true;
+    const pr = await api(`/api/preset-notes/${encodeURIComponent(p.id)}`);
+    if (!pr.ok || !pr.text) {
+      state.nbBusy.source = false;
+      btn.disabled = false;
+      toast('error', 'Hazır not okunamadı', pr.error || '');
+      return;
+    }
+    const r = await postNotebookSource({ kind: 'text', name: p.name || pr.filename || p.id, text: pr.text }, p.name || 'Not');
+    state.nbBusy.source = false;
+    btn.disabled = false;
+    if (r) toast('success', 'Hazır not eklendi', p.name || pr.filename, { timeout: 2400 });
+  }
+
+  async function addNotebookText(e) {
+    if (e) e.preventDefault();
+    const nb = state.activeNotebook;
+    if (!nb || state.nbBusy.source) return;
+    const text = D.nbTextInput.value.trim();
+    if (text.length < 10) {
+      toast('warn', 'Metin çok kısa', 'En az birkaç kelime yapıştır.');
+      D.nbTextInput.focus();
+      return;
+    }
+    const name = D.nbTextName.value.trim() || `Not ${(Array.isArray(nb.sources) ? nb.sources.length : 0) + 1}`;
+    state.nbBusy.source = true;
+    setRunBusy(D.nbTextAddBtn, true);
+    const r = await postNotebookSource({ kind: 'text', name, text }, name);
+    state.nbBusy.source = false;
+    setRunBusy(D.nbTextAddBtn, false);
+    if (r) {
+      D.nbTextName.value = '';
+      D.nbTextInput.value = '';
+      toast('success', 'Metin kaynağı eklendi', name, { timeout: 2400 });
+    }
+  }
+
+  async function deleteNotebookSource(srcId, name) {
+    const nb = state.activeNotebook;
+    if (!nb || !srcId) return;
+    const ok = await confirmDialog({
+      title: 'Kaynak kaldırılsın mı?',
+      text: `"${name}" kaynağı bu defterden silinecek.`,
+      okText: 'Kaldır',
+      danger: true,
+    });
+    if (!ok) return;
+    const r = await api(`/api/notebooks/${encodeURIComponent(nb.id)}/sources/${encodeURIComponent(srcId)}`, { method: 'DELETE' });
+    if (!r.ok) {
+      toast('error', 'Kaynak silinemedi', r.error || '');
+      return;
+    }
+    toast('info', 'Kaynak kaldırıldı', name, { timeout: 2000 });
+    await selectNotebook(nb.id);
+  }
+
+  /* ---------- Notebooks · Generate Pack ---------- */
+  function startNbTimer(key, el) {
+    clearInterval(state.nbTimers[key]);
+    const started = Date.now();
+    const tick = () => { el.textContent = fmtClock((Date.now() - started) / 1000).replace(/^0(\d:)/, '$1'); };
+    tick();
+    state.nbTimers[key] = setInterval(tick, 1000);
+  }
+
+  function stopNbTimer(key) {
+    clearInterval(state.nbTimers[key]);
+    state.nbTimers[key] = null;
+  }
+
+  async function generateNotebookPack() {
+    const nb = state.activeNotebook;
+    if (!nb || state.nbBusy.pack) return;
+    const sources = Array.isArray(nb.sources) ? nb.sources : [];
+    if (!sources.length) {
+      switchNbTab('sources');
+      toast('warn', 'Önce kaynak ekle', 'Test üretmek için deftere en az bir kaynak eklemelisin.');
+      return;
+    }
+    const base = aiOptions(state.provider, state.model);
+    if (!base) {
+      toast('warn', 'Özel CLI komutu boş', 'AI Bağlantıları penceresinden komutu gir.');
+      openProviders();
+      return;
+    }
+    switchNbTab('sources');
+    D.nbPackError.hidden = true;
+    state.nbBusy.pack = true;
+    setRunBusy(D.nbPackGenBtn, true);
+    setRunBusy(D.nbGeneratePackBtn, true);
+    D.nbPackLoading.hidden = false;
+    startNbTimer('pack', D.nbPackElapsed);
+
+    const body = {
+      ...base,
+      question_mode: D.nbPackMode.value || 'mixed',
+      num_questions: Number(D.nbPackCount.value) || 5,
+      difficulty: D.nbPackDiff.value || 'karışık',
+      title: `${nb.title} · Sınav`,
+    };
+    const focus = D.nbPackFocus.value.trim();
+    if (focus) body.focus_topics = focus;
+
+    const ctrl = new AbortController();
+    state.nbPackAbort = ctrl;
+    const r = await api(`/api/notebooks/${encodeURIComponent(nb.id)}/generate-pack`, { method: 'POST', body, signal: ctrl.signal });
+    state.nbPackAbort = null;
+    state.nbBusy.pack = false;
+    stopNbTimer('pack');
+    D.nbPackLoading.hidden = true;
+    setRunBusy(D.nbPackGenBtn, false);
+    setRunBusy(D.nbGeneratePackBtn, false);
+
+    if (r.aborted) {
+      toast('info', 'Test üretimi iptal edildi', '');
+      return;
+    }
+    if (!r.ok || !r.pack || !r.pack.id) {
+      D.nbPackError.hidden = false;
+      D.nbPackError.textContent = r.error || 'Defterden test paketi üretilemedi.';
+      return;
+    }
+    const qn = Array.isArray(r.pack.questions) ? r.pack.questions.length : (Number(r.verified_count) || 0);
+    toast('success', `Test hazır: ${r.pack.title || nb.title}`,
+      [`${qn} soru`, providerLabel(r.provider_used), r.elapsed_ms ? fmtMs(r.elapsed_ms) : ''].filter(Boolean).join(' · '),
+      { timeout: 6000 });
+    state.packCache[r.pack.id] = { pack: r.pack, progress: {} };
+    await loadPacks();
+    await openPack(r.pack.id, { fresh: true });
+  }
+
+  /* ---------- Notebooks · Study Guide ---------- */
+  function studyGuideMarkdown(nb) {
+    if (!nb || !nb.study_guide) return '';
+    if (typeof nb.study_guide === 'string') return nb.study_guide;
+    return String(nb.study_guide.markdown || '');
+  }
+
+  function renderNbGuide() {
+    const nb = state.activeNotebook;
+    if (!nb) return;
+    const md = studyGuideMarkdown(nb).trim();
+    const has = !!md;
+    D.nbGuideEmpty.hidden = has || state.nbBusy.guide;
+    D.nbGuideBody.hidden = !has;
+    D.nbGuideCopyBtn.disabled = !has;
+    D.nbGuideGenBtn.replaceChildren(icon('spark'), has ? 'Rehberi Yeniden Oluştur' : 'Çalışma Rehberi Oluştur');
+    if (has) {
+      renderMarkdown(D.nbGuideBody, md);
+      const sg = typeof nb.study_guide === 'object' ? nb.study_guide : {};
+      const meta = [
+        sg.provider_used ? providerLabel(sg.provider_used) : '',
+        sg.generated_at ? new Date(sg.generated_at).toLocaleString('tr-TR') : '',
+      ].filter(Boolean).join(' · ');
+      D.nbGuideMeta.textContent = meta;
+    } else {
+      D.nbGuideBody.replaceChildren();
+      D.nbGuideMeta.textContent = '';
+    }
+  }
+
+  async function generateStudyGuide() {
+    const nb = state.activeNotebook;
+    if (!nb || state.nbBusy.guide) return;
+    if (!Array.isArray(nb.sources) || !nb.sources.length) {
+      toast('warn', 'Önce kaynak ekle', 'Çalışma rehberi için deftere en az bir kaynak ekle.');
+      switchNbTab('sources');
+      return;
+    }
+    const base = aiOptions(state.provider, state.model);
+    if (!base) {
+      toast('warn', 'Özel CLI komutu boş', 'AI Bağlantıları penceresinden komutu gir.');
+      openProviders();
+      return;
+    }
+    D.nbGuideError.hidden = true;
+    state.nbBusy.guide = true;
+    setRunBusy(D.nbGuideGenBtn, true);
+    D.nbGuideLoading.hidden = false;
+    D.nbGuideEmpty.hidden = true;
+    startNbTimer('guide', D.nbGuideElapsed);
+
+    const nbId = nb.id;
+    const r = await api(`/api/notebooks/${encodeURIComponent(nbId)}/study-guide`, { method: 'POST', body: base });
+    state.nbBusy.guide = false;
+    stopNbTimer('guide');
+    D.nbGuideLoading.hidden = true;
+    setRunBusy(D.nbGuideGenBtn, false);
+
+    if (!r.ok || !r.study_guide) {
+      D.nbGuideError.hidden = false;
+      D.nbGuideError.textContent = r.error || 'Çalışma rehberi üretilemedi.';
+      renderNbGuide();
+      return;
+    }
+    if (state.activeNotebook && state.activeNotebook.id === nbId) {
+      state.activeNotebook.study_guide = r.study_guide;
+      syncActiveNotebookIntoList();
+      renderActiveNotebook();
+      D.nbGuideMeta.textContent = [providerLabel(r.provider_used || r.study_guide.provider_used), r.elapsed_ms ? fmtMs(r.elapsed_ms) : ''].filter(Boolean).join(' · ');
+    }
+    toast('success', 'Çalışma rehberi hazır', [providerLabel(r.provider_used), r.elapsed_ms ? fmtMs(r.elapsed_ms) : ''].filter(Boolean).join(' · '), { timeout: 3500 });
+  }
+
+  /* ---------- Notebooks · Flashcards ---------- */
+  function allNbFlashcards() {
+    return state.activeNotebook && Array.isArray(state.activeNotebook.flashcards) ? state.activeNotebook.flashcards : [];
+  }
+
+  function visibleNbFlashcards() {
+    const all = allNbFlashcards();
+    return state.nbFcFilterUnmastered ? all.filter((c) => !c.mastered) : all;
+  }
+
+  function renderNbFlashcards() {
+    const all = allNbFlashcards();
+    const mastered = all.filter((c) => c.mastered).length;
+    const pct = all.length ? Math.round((mastered / all.length) * 100) : 0;
+
+    D.nbFcFilterBtn.setAttribute('aria-pressed', state.nbFcFilterUnmastered ? 'true' : 'false');
+    D.nbFcFilterBtn.classList.toggle('btn-secondary', state.nbFcFilterUnmastered);
+    D.nbFcFilterBtn.classList.toggle('btn-ghost', !state.nbFcFilterUnmastered);
+
+    D.nbFcProgressWrap.hidden = !all.length;
+    D.nbFcMasteryText.textContent = `${mastered} / ${all.length} öğrenildi (%${pct})`;
+    D.nbFcMasteryBar.style.width = `${pct}%`;
+
+    const cards = visibleNbFlashcards();
+    if (!cards.length) {
+      D.nbFcDeck.hidden = true;
+      D.nbFcEmpty.hidden = state.nbBusy.flashcards;
+      D.nbFcEmpty.querySelector('p').textContent = all.length
+        ? 'Harika! Bu destedeki tüm kartları "Biliyorum" olarak işaretledin. Tümünü görmek için filtreyi kapat.'
+        : 'Henüz flashcard yok. Kaynaklarını ekleyip "Flashcard Üret"e tıkla.';
+      return;
+    }
+
+    D.nbFcEmpty.hidden = true;
+    D.nbFcDeck.hidden = false;
+    state.nbFcIndex = clamp(state.nbFcIndex, 0, cards.length - 1);
+    const card = cards[state.nbFcIndex];
+
+    D.nbFcTopic.textContent = card.topic || 'Genel';
+    D.nbFcTopic.hidden = !card.topic;
+    D.nbFcStatusTag.textContent = card.mastered ? 'Öğrenildi ✓' : 'Tekrar Edilecek';
+    D.nbFcStatusTag.className = `tag ${card.mastered ? 'tag-green' : 'tag-amber'}`;
+    D.nbFcCounter.textContent = `${state.nbFcIndex + 1} / ${cards.length}`;
+
+    D.nbFcCard.classList.toggle('is-flipped', state.nbFcFlipped);
+    renderMarkdown(D.nbFcFront, String(card.front || ''));
+    renderMarkdown(D.nbFcBack, String(card.back || ''));
+
+    D.nbFcPrevBtn.disabled = state.nbFcIndex <= 0;
+    D.nbFcNextBtn.disabled = state.nbFcIndex >= cards.length - 1;
+
+    D.nbFcDots.replaceChildren(...cards.map((c, idx) => {
+      const b = h('button', {
+        type: 'button',
+        class: `fc-dot${c.mastered ? ' mastered' : ''}${idx === state.nbFcIndex ? ' active' : ''}`,
+        title: `Kart ${idx + 1}${c.topic ? ` · ${c.topic}` : ''}`,
+      }, String(idx + 1));
+      b.addEventListener('click', () => {
+        state.nbFcIndex = idx;
+        state.nbFcFlipped = false;
+        renderNbFlashcards();
+      });
+      return b;
+    }));
+  }
+
+  function flipFlashcard() {
+    if (!visibleNbFlashcards().length) return;
+    state.nbFcFlipped = !state.nbFcFlipped;
+    D.nbFcCard.classList.toggle('is-flipped', state.nbFcFlipped);
+  }
+
+  function stepFlashcard(delta) {
+    const cards = visibleNbFlashcards();
+    if (!cards.length) return;
+    const next = clamp(state.nbFcIndex + delta, 0, cards.length - 1);
+    if (next === state.nbFcIndex) return;
+    state.nbFcIndex = next;
+    state.nbFcFlipped = false;
+    renderNbFlashcards();
+  }
+
+  async function setFlashcardMastery(mastered) {
+    const nb = state.activeNotebook;
+    const cards = visibleNbFlashcards();
+    const card = cards[state.nbFcIndex];
+    if (!nb || !card) return;
+    const prev = !!card.mastered;
+    card.mastered = !!mastered;
+    const wasLast = state.nbFcIndex >= cards.length - 1;
+    if (mastered && !state.nbFcFilterUnmastered && !wasLast) {
+      state.nbFcIndex++;
+    }
+    state.nbFcFlipped = false;
+    syncActiveNotebookIntoList();
+    renderActiveNotebook();
+
+    const r = await api(`/api/notebooks/${encodeURIComponent(nb.id)}/flashcards/${encodeURIComponent(card.id)}`, {
+      method: 'POST',
+      body: { mastered: !!mastered },
+    });
+    if (!r.ok) {
+      card.mastered = prev;
+      syncActiveNotebookIntoList();
+      renderActiveNotebook();
+      toast('error', 'Kart durumu kaydedilemedi', r.error || '');
+    }
+  }
+
+  async function generateFlashcards() {
+    const nb = state.activeNotebook;
+    if (!nb || state.nbBusy.flashcards) return;
+    if (!Array.isArray(nb.sources) || !nb.sources.length) {
+      toast('warn', 'Önce kaynak ekle', 'Flashcard üretmek için deftere en az bir kaynak ekle.');
+      switchNbTab('sources');
+      return;
+    }
+    const base = aiOptions(state.provider, state.model);
+    if (!base) {
+      toast('warn', 'Özel CLI komutu boş', 'AI Bağlantıları penceresinden komutu gir.');
+      openProviders();
+      return;
+    }
+    D.nbFcError.hidden = true;
+    state.nbBusy.flashcards = true;
+    setRunBusy(D.nbFcGenBtn, true);
+    D.nbFcLoading.hidden = false;
+    D.nbFcEmpty.hidden = true;
+    startNbTimer('flashcards', D.nbFcElapsed);
+
+    const nbId = nb.id;
+    const count = Number(D.nbFcCount.value) || 8;
+    const r = await api(`/api/notebooks/${encodeURIComponent(nbId)}/flashcards`, { method: 'POST', body: { ...base, count } });
+    state.nbBusy.flashcards = false;
+    stopNbTimer('flashcards');
+    D.nbFcLoading.hidden = true;
+    setRunBusy(D.nbFcGenBtn, false);
+
+    if (!r.ok || !Array.isArray(r.flashcards)) {
+      D.nbFcError.hidden = false;
+      D.nbFcError.textContent = r.error || 'Flashcard üretilemedi.';
+      renderNbFlashcards();
+      return;
+    }
+    if (state.activeNotebook && state.activeNotebook.id === nbId) {
+      state.activeNotebook.flashcards = r.flashcards;
+      state.nbFcIndex = 0;
+      state.nbFcFlipped = false;
+      state.nbFcFilterUnmastered = false;
+      syncActiveNotebookIntoList();
+      renderActiveNotebook();
+      D.nbFcMeta.textContent = [`${r.flashcards.length} kart`, providerLabel(r.provider_used), r.elapsed_ms ? fmtMs(r.elapsed_ms) : ''].filter(Boolean).join(' · ');
+    }
+    toast('success', `${r.flashcards.length} flashcard hazır`, providerLabel(r.provider_used), { timeout: 3000 });
+  }
+
+  /* ---------- Notebooks · Source-Grounded Chat ---------- */
+  function normalizeNbChat(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      if (item.role) {
+        out.push({
+          role: item.role === 'user' ? 'user' : 'assistant',
+          content: String(item.content ?? item.text ?? item.message ?? ''),
+          provider_used: item.provider_used || '',
+          created_at: item.created_at || item.ts || item.timestamp || '',
+        });
+      } else if (item.user || item.assistant) {
+        if (item.user) out.push({ role: 'user', content: String(item.user) });
+        if (item.assistant) out.push({ role: 'assistant', content: String(item.assistant), provider_used: item.provider_used || '' });
+      }
+    }
+    return out;
+  }
+
+  function renderNbChat(pendingMsg = null) {
+    const nb = state.activeNotebook;
+    if (!nb) return;
+    const msgs = normalizeNbChat(nb.chat);
+    if (pendingMsg) {
+      msgs.push({ role: 'user', content: pendingMsg });
+      msgs.push({ role: 'assistant', content: '_Kaynaklar inceleniyor…_', pending: true });
+    }
+    D.nbTabChatCount.textContent = String(normalizeNbChat(nb.chat).length);
+    if (!msgs.length) {
+      D.nbChatMessages.replaceChildren(D.nbChatEmpty);
+      D.nbChatEmpty.hidden = false;
+      return;
+    }
+    D.nbChatEmpty.hidden = true;
+    D.nbChatMessages.replaceChildren(...msgs.map((m) => {
+      const body = h('div', { class: 'md' });
+      if (m.role === 'user') body.textContent = m.content;
+      else renderMarkdown(body, m.content || '_Boş yanıt._');
+      const metaText = m.role === 'user'
+        ? 'Sen'
+        : (m.pending ? `${providerLabel(state.provider)} düşünüyor…` : [providerLabel(m.provider_used || 'AI'), m.created_at ? new Date(m.created_at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : ''].filter(Boolean).join(' · '));
+      return h('div', { class: `nb-msg ${m.role}` },
+        h('div', { class: 'nb-msg-meta mono' }, metaText),
+        body);
+    }));
+    requestAnimationFrame(() => { D.nbChatMessages.scrollTop = D.nbChatMessages.scrollHeight; });
+  }
+
+  async function sendNotebookChat(promptOverride = null) {
+    const nb = state.activeNotebook;
+    if (!nb || state.nbBusy.chat) return;
+    if (!Array.isArray(nb.sources) || !nb.sources.length) {
+      toast('warn', 'Önce kaynak ekle', 'Kaynakla sohbet etmek için deftere en az bir kaynak ekle.');
+      switchNbTab('sources');
+      return;
+    }
+    const message = (promptOverride !== null ? promptOverride : D.nbChatInput.value).trim();
+    if (!message) return;
+    const base = aiOptions(state.provider, state.model);
+    if (!base) {
+      toast('warn', 'Özel CLI komutu boş', 'AI Bağlantıları penceresinden komutu gir.');
+      openProviders();
+      return;
+    }
+    if (promptOverride === null) D.nbChatInput.value = '';
+    state.nbBusy.chat = true;
+    setRunBusy(D.nbChatSendBtn, true);
+    D.nbChatInput.disabled = true;
+    renderNbChat(message);
+
+    const nbId = nb.id;
+    const r = await api(`/api/notebooks/${encodeURIComponent(nbId)}/chat`, { method: 'POST', body: { ...base, message } });
+    state.nbBusy.chat = false;
+    setRunBusy(D.nbChatSendBtn, false);
+    D.nbChatInput.disabled = false;
+
+    if (!r.ok) {
+      toast('error', 'Yanıt alınamadı', r.error || '');
+      if (state.activeNotebook && state.activeNotebook.id === nbId) renderNbChat();
+      D.nbChatInput.focus();
+      return;
+    }
+    if (state.activeNotebook && state.activeNotebook.id === nbId) {
+      if (Array.isArray(r.chat)) {
+        state.activeNotebook.chat = r.chat;
+      } else {
+        const cur = Array.isArray(state.activeNotebook.chat) ? state.activeNotebook.chat : [];
+        cur.push({ role: 'user', content: message, created_at: new Date().toISOString() });
+        cur.push({ role: 'assistant', content: r.reply || '', provider_used: r.provider_used || '', created_at: new Date().toISOString() });
+        state.activeNotebook.chat = cur;
+      }
+      syncActiveNotebookIntoList();
+      renderNbChat();
+    }
+    D.nbChatInput.focus();
+  }
+
+  /* ---------- Google NotebookLM Import Modal ---------- */
+  function openNlmModal() {
+    D.nlmManualError.hidden = true;
+    D.nlmManualTitle.value = '';
+    D.nlmManualText.value = '';
+    openModal('nlmModal');
+    loadNlmCloud();
+  }
+
+  async function loadNlmCloud() {
+    D.nlmCloudRefreshBtn.disabled = true;
+    D.nlmCloudBadge.textContent = 'Kontrol ediliyor…';
+    D.nlmCloudBadge.className = 'tag tag-muted';
+    D.nlmCloudReason.textContent = '';
+    D.nlmCloudList.replaceChildren();
+    D.nlmSetupSteps.hidden = true;
+
+    const r = await api('/api/notebooklm/cloud');
+    D.nlmCloudRefreshBtn.disabled = false;
+    if (!r.ok) {
+      D.nlmCloudBadge.textContent = 'Bağlantı Hatası';
+      D.nlmCloudBadge.className = 'tag tag-red';
+      D.nlmCloudReason.textContent = r.error || 'NotebookLM bulut durumu alınamadı.';
+      return;
+    }
+    if (r.connected) {
+      D.nlmCloudBadge.textContent = r.project ? `Bağlı · ${r.project}` : 'Bağlı';
+      D.nlmCloudBadge.className = 'tag tag-green';
+      D.nlmCloudReason.textContent = r.reason || 'Google NotebookLM bulut defterleri listelendi.';
+      const items = Array.isArray(r.notebooks) ? r.notebooks : [];
+      if (!items.length) {
+        D.nlmCloudList.replaceChildren(h('div', { class: 'muted small' }, 'Bu projede içe aktarılacak bulut defteri bulunamadı.'));
+      } else {
+        D.nlmCloudList.replaceChildren(...items.map((item) => {
+          const title = item.title || item.displayName || item.name || 'NotebookLM Defteri';
+          const nameId = item.name || item.id || item.notebook_id || title;
+          const btn = h('button', { class: 'btn btn-secondary btn-sm', type: 'button' }, icon('upload'), 'İçe Aktar');
+          btn.addEventListener('click', () => importNlmCloudNotebook(nameId, title, btn));
+          return h('div', { class: 'nlm-cloud-item' },
+            h('div', { class: 'nlm-cloud-item-info' },
+              h('strong', { title }, title),
+              h('span', { class: 'muted small mono' }, nameId)),
+            btn);
+        }));
+      }
+    } else {
+      D.nlmCloudBadge.textContent = 'Bağlı Değil';
+      D.nlmCloudBadge.className = 'tag tag-amber';
+      D.nlmCloudReason.textContent = r.reason || 'Bulut erişimi için Google Cloud Project ID ve OAuth token / gcloud oturumu gerekir.';
+      const steps = Array.isArray(r.setup_steps) ? r.setup_steps.filter(Boolean) : [];
+      if (steps.length) {
+        D.nlmSetupSteps.hidden = false;
+        D.nlmSetupSteps.replaceChildren(...steps.map((st) => {
+          const li = h('li');
+          appendInline(li, String(st));
+          return li;
+        }));
+      }
+    }
+  }
+
+  async function importNlmCloudNotebook(cloudName, title, btn) {
+    setRunBusy(btn, true);
+    const r = await api('/api/notebooklm/import', { method: 'POST', body: { cloud_notebook_name: cloudName, title } });
+    setRunBusy(btn, false);
+    if (!r.ok || !r.notebook) {
+      toast('error', 'İçe aktarılamadı', r.error || '');
+      return;
+    }
+    closeModal('nlmModal');
+    toast('success', 'NotebookLM defteri aktarıldı', r.notebook.title || title, { timeout: 3500 });
+    state.activeNotebook = r.notebook;
+    state.activeNotebookId = r.notebook.id;
+    LS.set(K.activeNotebook, r.notebook.id);
+    if (state.view !== 'notebooks') showView('notebooks');
+    await loadNotebooks({ selectId: r.notebook.id });
+  }
+
+  async function submitNlmManual(e) {
+    if (e) e.preventDefault();
+    const title = D.nlmManualTitle.value.trim() || 'NotebookLM İçe Aktarım';
+    const exportedText = D.nlmManualText.value.trim();
+    if (exportedText.length < 20) {
+      D.nlmManualError.hidden = false;
+      D.nlmManualError.textContent = 'Lütfen NotebookLM\'den kopyaladığın metni yapıştır (en az 20 karakter).';
+      D.nlmManualText.focus();
+      return;
+    }
+    D.nlmManualError.hidden = true;
+    setRunBusy(D.nlmManualSubmitBtn, true);
+    const r = await api('/api/notebooklm/import', { method: 'POST', body: { title, exported_text: exportedText } });
+    setRunBusy(D.nlmManualSubmitBtn, false);
+    if (!r.ok || !r.notebook) {
+      D.nlmManualError.hidden = false;
+      D.nlmManualError.textContent = r.error || 'İçe aktarılamadı.';
+      return;
+    }
+    closeModal('nlmModal');
+    toast('success', 'Defter oluşturuldu', r.notebook.title || title, { timeout: 3200 });
+    state.activeNotebook = r.notebook;
+    state.activeNotebookId = r.notebook.id;
+    LS.set(K.activeNotebook, r.notebook.id);
+    if (state.view !== 'notebooks') showView('notebooks');
+    await loadNotebooks({ selectId: r.notebook.id });
+  }
+
+  function onNotebooksKeydown(e) {
+    if (state.view !== 'notebooks' || state.modalStack.length || drawerOpen()) return false;
+    if (state.nbTab !== 'flashcards') return false;
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false;
+    if (!visibleNbFlashcards().length) return false;
+
+    if (e.code === 'Space' || e.key === ' ') {
+      if (t && t.closest && t.closest('button') && t !== D.nbFcCard) return false;
+      e.preventDefault();
+      flipFlashcard();
+      return true;
+    }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); stepFlashcard(-1); return true; }
+    if (e.key === 'ArrowRight') { e.preventDefault(); stepFlashcard(1); return true; }
+    return false;
+  }
+
+  /* ------------------------------------------------------------------ *
    * Event wiring
    * ------------------------------------------------------------------ */
   function bindEvents() {
     // top bar
     D.brandHome.addEventListener('click', goStudio);
-    D.providersPill.addEventListener('click', openProviders);
+    D.navStudioBtn.addEventListener('click', goStudio);
+    D.navNotebooksBtn.addEventListener('click', goNotebooks);
+    D.providersPill.addEventListener('click', () => openProviders());
     D.cheatsheetBtn.addEventListener('click', () => (drawerOpen() ? closeCheatsheet() : openCheatsheet()));
 
     // player header + footer
@@ -3117,15 +4292,105 @@
       const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (f) handleFile(f);
     });
-    // Dropping a file anywhere else must not navigate away; on Studio it still loads the note.
+    // Dropping a file anywhere else must not navigate away; on Studio or Notebooks it loads the file.
     window.addEventListener('dragover', (e) => e.preventDefault());
     window.addEventListener('drop', (e) => {
       e.preventDefault();
-      if (state.view === 'studio' && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+      const files = e.dataTransfer && e.dataTransfer.files;
+      if (!files || !files.length) return;
+      if (state.view === 'studio') handleFile(files[0]);
+      else if (state.view === 'notebooks' && state.activeNotebook) addNotebookFiles(files);
     });
 
     // studio · pack grid
     $$('.tab[data-filter]', D.packFilters).forEach((t) => t.addEventListener('click', () => setPackFilter(t.dataset.filter)));
+
+    // notebooks view
+    D.nbNewBtn.addEventListener('click', () => showNewNotebookForm(D.nbNewForm.hidden));
+    D.nbEmptyNewBtn.addEventListener('click', () => showNewNotebookForm(true));
+    D.nbNewCancelBtn.addEventListener('click', () => showNewNotebookForm(false));
+    D.nbNewForm.addEventListener('submit', submitNewNotebook);
+    D.nbImportNlmBtn.addEventListener('click', openNlmModal);
+    D.nbEmptyNlmBtn.addEventListener('click', openNlmModal);
+    D.nbDeleteBtn.addEventListener('click', deleteActiveNotebook);
+    D.nbGeneratePackBtn.addEventListener('click', generateNotebookPack);
+    D.nbPackGenBtn.addEventListener('click', generateNotebookPack);
+    D.nbPackCancelBtn.addEventListener('click', () => { if (state.nbBusy.pack && state.nbPackAbort) state.nbPackAbort.abort(); });
+
+    [D.nbTabSources, D.nbTabGuide, D.nbTabFlashcards, D.nbTabChat].forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => switchNbTab(tabBtn.dataset.nbTab));
+    });
+
+    // notebooks · sources dropzone, URL, text
+    D.nbDropZone.addEventListener('click', (e) => { if (!state.nbBusy.source && e.target !== D.nbFileInput) D.nbFileInput.click(); });
+    D.nbDropZone.addEventListener('keydown', (e) => {
+      if (state.nbBusy.source) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); D.nbFileInput.click(); }
+    });
+    D.nbFileInput.addEventListener('change', () => {
+      if (D.nbFileInput.files && D.nbFileInput.files.length) addNotebookFiles(D.nbFileInput.files);
+    });
+    ['dragenter', 'dragover'].forEach((ev) => D.nbDropZone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = state.nbBusy.source ? 'none' : 'copy';
+      if (!state.nbBusy.source) D.nbDropZone.classList.add('drag');
+    }));
+    ['dragleave', 'dragend'].forEach((ev) => D.nbDropZone.addEventListener(ev, (e) => {
+      if (!D.nbDropZone.contains(e.relatedTarget)) D.nbDropZone.classList.remove('drag');
+    }));
+    D.nbDropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      D.nbDropZone.classList.remove('drag');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) addNotebookFiles(e.dataTransfer.files);
+    });
+    D.nbUrlForm.addEventListener('submit', addNotebookUrl);
+    D.nbTextForm.addEventListener('submit', addNotebookText);
+
+    // notebooks · study guide
+    D.nbGuideGenBtn.addEventListener('click', generateStudyGuide);
+    D.nbGuideCopyBtn.addEventListener('click', () => {
+      const md = studyGuideMarkdown(state.activeNotebook);
+      if (md) copyText(md);
+    });
+
+    // notebooks · flashcards
+    D.nbFcGenBtn.addEventListener('click', generateFlashcards);
+    D.nbFcFilterBtn.addEventListener('click', () => {
+      state.nbFcFilterUnmastered = !state.nbFcFilterUnmastered;
+      state.nbFcIndex = 0;
+      state.nbFcFlipped = false;
+      renderNbFlashcards();
+    });
+    D.nbFcCard.addEventListener('click', flipFlashcard);
+    D.nbFcCard.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flipFlashcard(); }
+    });
+    D.nbFcPrevBtn.addEventListener('click', () => stepFlashcard(-1));
+    D.nbFcNextBtn.addEventListener('click', () => stepFlashcard(1));
+    D.nbFcRetryBtn.addEventListener('click', () => setFlashcardMastery(false));
+    D.nbFcMasterBtn.addEventListener('click', () => setFlashcardMastery(true));
+
+    // notebooks · chat
+    $$('[data-nb-prompt]', D.nbChatStarters).forEach((b) => {
+      b.addEventListener('click', () => sendNotebookChat(b.dataset.nbPrompt));
+    });
+    D.nbChatForm.addEventListener('submit', (e) => { e.preventDefault(); sendNotebookChat(); });
+    D.nbChatInput.addEventListener('keydown', (e) => {
+      if (e.isComposing) return;
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendNotebookChat();
+      }
+    });
+
+    // notebooklm import modal
+    D.nlmCloudRefreshBtn.addEventListener('click', loadNlmCloud);
+    D.nlmOpenCredsBtn.addEventListener('click', () => {
+      closeModal('nlmModal');
+      openProviders({ focusCred: 'credGcpProject' });
+    });
+    D.nlmManualForm.addEventListener('submit', submitNlmManual);
 
     // results
     D.resRetryWrongBtn.addEventListener('click', retryWrong);
@@ -3133,8 +4398,14 @@
     D.resRestartBtn.addEventListener('click', restartPack);
     D.resStudioBtn.addEventListener('click', goStudio);
 
-    // providers modal
-    D.providersRefreshBtn.addEventListener('click', loadProviders);
+    // providers modal + credentials + LAN
+    D.providersRefreshBtn.addEventListener('click', () => { loadProviders(); loadCredentials(); loadNetworkInfo(); });
+    D.credentialsForm.addEventListener('submit', saveCredentials);
+    D.credGeminiClear.addEventListener('click', () => clearCredentialField('gemini_api_key', 'Gemini API Key'));
+    D.credAnthropicClear.addEventListener('click', () => clearCredentialField('anthropic_api_key', 'Claude API Key'));
+    D.credOpenaiClear.addEventListener('click', () => clearCredentialField('openai_api_key', 'OpenAI API Key'));
+    D.credGcpClear.addEventListener('click', () => clearCredentialField('google_cloud_project', 'Google Cloud Project ID'));
+    D.credNlmClear.addEventListener('click', () => clearCredentialField('notebooklm_oauth_token', 'NotebookLM OAuth Token'));
     D.customCommandInput.addEventListener('input', () => {
       state.customCommand = D.customCommandInput.value;
       LS.set(K.customCommand, state.customCommand);
@@ -3160,7 +4431,12 @@
         if (drawerOpen()) { e.preventDefault(); closeCheatsheet(); }
         return;
       }
-      if (state.modalStack.length || state.view !== 'player') return;
+      if (state.modalStack.length) return;
+      if (state.view === 'notebooks') {
+        onNotebooksKeydown(e);
+        return;
+      }
+      if (state.view !== 'player') return;
       const mod = e.ctrlKey || e.metaKey;
       const q = currentQuestion();
       if (e.key === 'Enter' && mod && e.target !== ta && e.target !== D.scratchExtra) {
@@ -3213,6 +4489,7 @@
     checkHealth();
     loadProviders();
     loadPresets();
+    loadNotebooks();
 
     const ok = await loadPacks();
     if (!ok) return;
