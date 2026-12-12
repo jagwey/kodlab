@@ -802,7 +802,7 @@ def ensure_dirs_and_seed() -> None:
 
 class KodLabServer(ThreadingHTTPServer):
     daemon_threads = True
-    allow_reuse_address = False
+    allow_reuse_address = True
 
 
 def bind_server(port: int, strict: bool) -> KodLabServer:
