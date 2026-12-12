@@ -274,14 +274,22 @@ def _unknown_flag(text: str) -> bool:
     return any(s in low for s in ("unknown option", "unknown argument", "unrecognized", "unexpected argument", "error: option"))
 
 
-def call_provider(provider_id: str, prompt: str, model: str | None = None,
-                  custom_command: str | None = None, timeout: float = GEN_TIMEOUT) -> dict[str, Any]:
-    """Returns {ok, provider_used, text, error}."""
-    pid, err = resolve_provider(provider_id)
-    if err or not pid:
-        return {"ok": False, "provider_used": provider_id, "text": "", "error": err or "Sağlayıcı seçilemedi."}
-    model = (model or "").strip() or None
+def _friendly_cli_error(pid: str, code: int, detail: str) -> str:
+    low = (detail or "").lower()
+    if pid == "gemini" and "no longer supported for gemini code assist for individuals" in low:
+        return ("Gemini CLI (bireysel OAuth) Google tarafından bu sürümde kapatılmış. "
+                "`GEMINI_API_KEY` ekleyebilir, `npm i -g @google/gemini-cli@latest` ile güncelleyebilir "
+                "ya da bağlı Claude CLI'yi kullanabilirsin.")
+    if any(k in low for k in ("quota", "rate limit", "429", "resource_exhausted", "capacity")):
+        return f"{pid} geçici kota veya hız sınırına takıldı. Başka bir sağlayıcı veya Özel CLI seçebilirsin. ({detail[:240]})"
+    if any(k in low for k in ("not logged in", "unauthorized", "authentication", "login required", "401")):
+        cmd = LOGIN_COMMANDS.get(pid, pid)
+        return f"{pid} oturumu kapalı görünüyor. Terminalde `{cmd}` çalıştırıp yeniden dene."
+    return f"{pid} hata koduyla çıktı ({code}). {detail}".strip()
 
+
+def _call_single_provider(pid: str, prompt: str, model: str | None = None,
+                          custom_command: str | None = None, timeout: float = GEN_TIMEOUT) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="kodlab_ai_") as tmpdir:
         try:
             if pid == "custom":
@@ -294,7 +302,9 @@ def call_provider(provider_id: str, prompt: str, model: str | None = None,
                 code, out, errout = _run(argv, prompt, _build_env(binary), tmpdir, timeout)
             else:
                 binary = find_binary(pid)
-                assert binary is not None
+                if not binary:
+                    return {"ok": False, "provider_used": pid, "text": "",
+                            "error": f"`{pid}` komutu bulunamadı."}
                 if pid == "claude":
                     env = _build_env(binary, strip_claude=True)
                     argv = [binary, "-p", "--output-format", "text", "--no-session-persistence",
@@ -335,11 +345,61 @@ def call_provider(provider_id: str, prompt: str, model: str | None = None,
     if code != 0:
         detail = (errout or out)[-1200:]
         return {"ok": False, "provider_used": pid, "text": out,
-                "error": f"{pid} hata koduyla çıktı ({code}). {detail}".strip()}
+                "error": _friendly_cli_error(pid, code, detail)}
     if not out:
         return {"ok": False, "provider_used": pid, "text": "",
                 "error": f"{pid} boş yanıt döndü. {errout[-600:]}".strip()}
     return {"ok": True, "provider_used": pid, "text": out, "error": None}
+
+
+def call_provider(provider_id: str, prompt: str, model: str | None = None,
+                  custom_command: str | None = None, timeout: float = GEN_TIMEOUT) -> dict[str, Any]:
+    """Returns {ok, provider_used, text, error}. In 'auto' mode, falls back across ready CLIs."""
+    raw_pid = (provider_id or "auto").strip().lower()
+    model = (model or "").strip() or None
+    if raw_pid == "auto":
+        candidates = [c for c in PROVIDER_ORDER if find_binary(c) and _auth_status(c)[0]]
+        if not candidates:
+            _, err = resolve_provider("auto")
+            return {"ok": False, "provider_used": "auto", "text": "",
+                    "error": err or "Hazır yapay zekâ sağlayıcısı bulunamadı."}
+        errors: list[str] = []
+        for cand in candidates:
+            res = _call_single_provider(cand, prompt, model=model, timeout=timeout)
+            if res["ok"]:
+                return res
+            errors.append(f"{cand}: {res['error']}")
+        return {"ok": False, "provider_used": candidates[0], "text": "",
+                "error": " | ".join(errors)}
+
+    pid, err = resolve_provider(raw_pid)
+    if err or not pid:
+        return {"ok": False, "provider_used": raw_pid, "text": "", "error": err or "Sağlayıcı seçilemedi."}
+    return _call_single_provider(pid, prompt, model=model, custom_command=custom_command, timeout=timeout)
+
+
+def test_provider(provider_id: str, model: str | None = None,
+                  custom_command: str | None = None) -> dict[str, Any]:
+    """Quick live connectivity ping for a CLI provider."""
+    started = time.monotonic()
+    res = call_provider(provider_id, "Yalnızca OK yaz, başka hiçbir şey yazma.",
+                        model=model, custom_command=custom_command, timeout=25.0)
+    elapsed_ms = int((time.monotonic() - started) * 1000)
+    if res["ok"]:
+        return {
+            "ok": True,
+            "provider_used": res["provider_used"],
+            "elapsed_ms": elapsed_ms,
+            "message": f"Bağlantı doğrulandı ({elapsed_ms / 1000:.1f} sn).",
+            "error": None,
+        }
+    return {
+        "ok": False,
+        "provider_used": res.get("provider_used") or provider_id,
+        "elapsed_ms": elapsed_ms,
+        "message": "",
+        "error": res.get("error") or "Sağlayıcı yanıt vermedi.",
+    }
 
 
 # --------------------------------------------------------------------------- JSON extraction
@@ -376,44 +436,109 @@ def _slugify(text: str, limit: int = 32) -> str:
     return (s[:limit].strip("_")) or "paket"
 
 
+QUESTION_MODES = ("mcq", "code", "mixed")
+
+
+def _normalize_mode(question_mode: Any) -> str:
+    mode = str(question_mode or "mixed").strip().lower()
+    return mode if mode in QUESTION_MODES else "mixed"
+
+
+_CODE_SCHEMA_EXAMPLE = {
+    "id": "q1_kisa_ad",
+    "type": "code",
+    "title": "Soru 1: Kısa başlık",
+    "topic": "Konu adı",
+    "difficulty": "kolay | orta | zor",
+    "points": 10,
+    "prompt": "Öğrenciye görev tanımı (hangi fonksiyonu yazacağı, parametreler, dönüş değeri).",
+    "traps": ["Sık yapılan hata 1", "Sık yapılan hata 2"],
+    "examples": "fonksiyon(2) -> 4\nfonksiyon(0) -> 0",
+    "starter_code": "def fonksiyon(x):\n    # kodunu buraya yaz\n    pass\n",
+    "solution_code": "def fonksiyon(x):\n    return x * 2\n",
+    "hint": "Çözümü vermeden yön gösteren kısa ipucu.",
+    "tests": [{"name": "temel durum", "code": "assert fonksiyon(2) == 4"}],
+}
+
+_MCQ_SCHEMA_EXAMPLE = {
+    "id": "q2_kisa_ad",
+    "type": "mcq",
+    "title": "Soru 2: Kısa başlık",
+    "topic": "Konu adı",
+    "difficulty": "kolay | orta | zor",
+    "points": 5,
+    "prompt": "Soru kökü: net, tek doğru cevabı olan bir soru.",
+    "code_snippet": "(İSTEĞE BAĞLI) Yalnız soru kod/programlama ile ilgiliyse kısa kod parçası; değilse bu alanı hiç yazma.",
+    "options": ["A şıkkı", "B şıkkı", "C şıkkı", "D şıkkı"],
+    "correct_index": 1,
+    "explanation": "Doğru şık neden doğru, diğer şıklar neden yanlış (kısa).",
+    "hint": "Cevabı söylemeden yön gösteren kısa ipucu.",
+}
+
+_CODE_RULES = """- Kodlama sorularında (type: "code") her soru bağımsız, deterministik bir Python fonksiyonu (veya küçük sınıf) yazdırsın.
+- input(), print tabanlı kontrol, dosya/ağ erişimi, rastgelelik (seed sabitlenmediyse) ve standart kütüphane dışı paket YASAK.
+- solution_code tam ve doğru çalışan çözüm olsun; starter_code aynı imzayı taşısın ama gövdesi `pass` olsun.
+- Her kodlama sorusuna en az 4 test yaz; her test `code` alanı tek başına çalışan `assert` satır(lar)ı içersin, sınır durumlarını da kapsasın.
+- Testler yalnızca solution_code'da tanımlı isimleri kullansın. Kayan nokta karşılaştırmasında round() veya abs(a-b)<1e-9 kullan."""
+
+_MCQ_RULES = """- Çoktan seçmeli sorularda (type: "mcq") konu ders notları neyse o olsun (Tarih, Matematik, Biyoloji, Algoritma, Python vb.); notların dışına çıkma.
+- Her çoktan seçmeli soruda tam 4 şık (`options`) olsun; şıklar birbirinden farklı, boş olmayan, benzer uzunlukta ve inandırıcı olsun. Yalnız biri doğru olsun.
+- `correct_index` doğru şıkkın 0 tabanlı sırası olsun (0, 1, 2 veya 3). Doğru şıkların yeri sorular arasında dağılsın.
+- "Hepsi", "Hiçbiri" gibi kaçamak şıklardan kaçın.
+- `explanation` doğru şıkkın neden doğru, diğerlerinin neden yanlış olduğunu 1-3 cümleyle anlatsın.
+- `hint` cevabı açık etmeden yön göstersin.
+- `code_snippet` alanını YALNIZ soru kod/programlama ile ilgiliyse (ör. çıktı tahmini) ekle; diğer derslerde bu alanı hiç yazma."""
+
+
 def _build_generation_prompt(source_text: str, source_filename: str | None, num_questions: int,
-                             difficulty: str, title: str | None, focus_topics: str | None) -> str:
+                             difficulty: str, title: str | None, focus_topics: str | None,
+                             question_mode: str = "mixed") -> str:
+    mode = _normalize_mode(question_mode)
     note = ""
     if len(source_text) > MAX_SOURCE_CHARS:
         source_text = source_text[:MAX_SOURCE_CHARS]
         note = f"\n[NOT: Kaynak çok uzun olduğu için ilk {MAX_SOURCE_CHARS} karakter verildi.]\n"
+    if mode == "mcq":
+        examples = [_MCQ_SCHEMA_EXAMPLE]
+        role = "Sen deneyimli bir sınav hazırlayıcısısın."
+        kind_line = (f"- Tam olarak {num_questions} adet çoktan seçmeli soru üret; hepsinde \"type\": \"mcq\" olsun.")
+        rules = _MCQ_RULES
+    elif mode == "code":
+        examples = [_CODE_SCHEMA_EXAMPLE]
+        role = "Sen bir Python sınav hazırlayıcısısın."
+        kind_line = (f"- Tam olarak {num_questions} adet Python kodlama sorusu üret; hepsinde \"type\": \"code\" olsun.")
+        rules = _CODE_RULES
+    else:
+        examples = [_CODE_SCHEMA_EXAMPLE, _MCQ_SCHEMA_EXAMPLE]
+        role = "Sen deneyimli bir sınav hazırlayıcısısın."
+        if num_questions == 1:
+            kind_line = ("- Tam olarak 1 soru üret: notlara en uygun olanı seç, ya çoktan seçmeli (\"type\": \"mcq\") "
+                         "ya da çalıştırılabilir Python kodlama sorusu (\"type\": \"code\").")
+        else:
+            n_mcq = (num_questions + 1) // 2
+            n_code = num_questions - n_mcq
+            kind_line = (f"- Toplam tam olarak {num_questions} soru üret: yaklaşık {n_mcq} çoktan seçmeli "
+                         f"(\"type\": \"mcq\"; kavram veya çıktı tahmini) ve yaklaşık {n_code} Python kodlama sorusu "
+                         f"(\"type\": \"code\"; çalıştırılabilir görev). Notlar kodlamaya uygun değilse hepsini "
+                         f"çoktan seçmeli yapabilirsin.")
+        rules = _MCQ_RULES + "\n" + _CODE_RULES
     schema = {
         "title": "Paket başlığı",
         "description": "1-2 cümlelik açıklama",
         "exam_minutes": 40,
-        "questions": [{
-            "id": "q1_kisa_ad",
-            "title": "Soru 1: Kısa başlık",
-            "topic": "Konu adı",
-            "difficulty": "kolay | orta | zor",
-            "points": 10,
-            "prompt": "Öğrenciye görev tanımı (hangi fonksiyonu yazacağı, parametreler, dönüş değeri).",
-            "traps": ["Sık yapılan hata 1", "Sık yapılan hata 2"],
-            "examples": "fonksiyon(2) -> 4\nfonksiyon(0) -> 0",
-            "starter_code": "def fonksiyon(x):\n    # kodunu buraya yaz\n    pass\n",
-            "solution_code": "def fonksiyon(x):\n    return x * 2\n",
-            "hint": "Çözümü vermeden yön gösteren kısa ipucu.",
-            "tests": [{"name": "temel durum", "code": "assert fonksiyon(2) == 4"}],
-        }],
+        "questions": examples,
     }
     focus = f"\nÖzellikle şu konulara odaklan: {focus_topics}" if focus_topics else ""
     title_line = f"\nPaket başlığı: {title}" if title else ""
     fname = f" ({source_filename})" if source_filename else ""
-    return f"""Sen bir Python sınav hazırlayıcısısın. Aşağıdaki ders notlarına{fname} dayanarak bir pratik sınav paketi hazırla.
+    return f"""{role} Aşağıdaki ders notlarına{fname} dayanarak bir pratik sınav paketi hazırla.
 
 KURALLAR:
-- Tam olarak {num_questions} soru üret. Zorluk: {difficulty}.{focus}{title_line}
+{kind_line}
+- Zorluk: {difficulty}.{focus}{title_line}
+- Her sorunun "type" alanını açıkça yaz.
 - Tüm metinler doğal, sade Türkçe olsun; abartılı ifade kullanma.
-- Her soru bağımsız, deterministik bir Python fonksiyonu (veya küçük sınıf) yazdırsın.
-- input(), print tabanlı kontrol, dosya/ağ erişimi, rastgelelik (seed sabitlenmediyse) ve standart kütüphane dışı paket YASAK.
-- solution_code tam ve doğru çalışan çözüm olsun; starter_code aynı imzayı taşısın ama gövdesi `pass` olsun.
-- Her soruya en az 4 test yaz; her test `code` alanı tek başına çalışan `assert` satır(lar)ı içersin, sınır durumlarını da kapsasın.
-- Testler yalnızca solution_code'da tanımlı isimleri kullansın. Kayan nokta karşılaştırmasında round() veya abs(a-b)<1e-9 kullan.
+{rules}
 - id alanları küçük harf, rakam ve alt çizgi olsun, birbirinden farklı olsun.
 - points 5 ile 25 arasında tam sayı olsun.
 
@@ -458,7 +583,7 @@ def _starter_from_solution(solution: str) -> str:
     return "\n".join(lines).strip() + "\n" if lines else "# kodunu buraya yaz\n"
 
 
-def _normalize_question(q: dict[str, Any], idx: int, used_ids: set[str], default_diff: str) -> dict[str, Any]:
+def _unique_id(q: dict[str, Any], idx: int, used_ids: set[str]) -> str:
     raw_id = str(q.get("id") or f"q{idx}")
     qid = _slugify(raw_id, 40)
     base = qid
@@ -467,11 +592,20 @@ def _normalize_question(q: dict[str, Any], idx: int, used_ids: set[str], default
         qid = f"{base}_{n}"
         n += 1
     used_ids.add(qid)
+    return qid
+
+
+def _clamp_points(value: Any, default: int = 10) -> int:
     try:
-        points = int(q.get("points", 10))
+        points = int(value if value is not None else default)
     except (TypeError, ValueError):
-        points = 10
-    points = max(1, min(100, points))
+        points = default
+    return max(1, min(100, points))
+
+
+def _normalize_question(q: dict[str, Any], idx: int, used_ids: set[str], default_diff: str) -> dict[str, Any]:
+    qid = _unique_id(q, idx, used_ids)
+    points = _clamp_points(q.get("points", 10))
     traps_raw = q.get("traps", [])
     if isinstance(traps_raw, str):
         traps = [traps_raw] if traps_raw.strip() else []
@@ -491,6 +625,7 @@ def _normalize_question(q: dict[str, Any], idx: int, used_ids: set[str], default
     diff = str(q.get("difficulty") or default_diff or "orta").strip().lower()
     return {
         "id": qid,
+        "type": "code",
         "title": str(q["title"]).strip(),
         "topic": str(q.get("topic") or "Genel").strip(),
         "difficulty": diff,
@@ -505,11 +640,94 @@ def _normalize_question(q: dict[str, Any], idx: int, used_ids: set[str], default
     }
 
 
+_OPTION_PREFIX_RE = re.compile(r"^\s*[A-Da-d][\)\.:]\s+")
+
+
+def _clean_option(opt: Any) -> str:
+    text = str(opt if opt is not None else "").strip()
+    # Drop "A) " / "b. " style labels the model may add; the UI labels options itself.
+    return _OPTION_PREFIX_RE.sub("", text, count=1).strip()
+
+
+def _parse_correct_index(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        v = value.strip()
+        if re.fullmatch(r"-?\d+", v):
+            return int(v)
+        if len(v) == 1 and v.upper() in "ABCD":
+            return "ABCD".index(v.upper())
+    return None
+
+
+def _validate_mcq(q: Any) -> str | None:
+    if not isinstance(q, dict):
+        return "soru nesne değil"
+    for key in ("title", "prompt", "explanation"):
+        if not isinstance(q.get(key), str) or not q.get(key, "").strip():
+            return f"'{key}' alanı eksik"
+    opts = q.get("options")
+    if not isinstance(opts, list) or len(opts) != 4:
+        return "'options' tam 4 şık içermeli"
+    if not all(isinstance(o, (str, int, float)) and not isinstance(o, bool) for o in opts):
+        return "şıklar metin olmalı"
+    cleaned = [_clean_option(o) for o in opts]
+    if any(not o for o in cleaned):
+        return "boş şık var"
+    if len({o.casefold() for o in cleaned}) != 4:
+        return "şıklar birbirinden farklı olmalı"
+    idx = _parse_correct_index(q.get("correct_index"))
+    if idx is None or not 0 <= idx <= 3:
+        return "'correct_index' 0-3 arası tam sayı olmalı"
+    snippet = q.get("code_snippet")
+    if snippet is not None and not isinstance(snippet, str):
+        return "'code_snippet' metin olmalı"
+    return None
+
+
+def _normalize_mcq(q: dict[str, Any], idx: int, used_ids: set[str], default_diff: str) -> dict[str, Any]:
+    qid = _unique_id(q, idx, used_ids)
+    diff = str(q.get("difficulty") or default_diff or "orta").strip().lower()
+    out: dict[str, Any] = {
+        "id": qid,
+        "type": "mcq",
+        "title": str(q["title"]).strip(),
+        "topic": str(q.get("topic") or "Genel").strip(),
+        "difficulty": diff,
+        "points": _clamp_points(q.get("points", 5), default=5),
+        "prompt": str(q["prompt"]).strip(),
+    }
+    snippet = q.get("code_snippet")
+    if isinstance(snippet, str) and snippet.strip():
+        out["code_snippet"] = snippet.rstrip()
+    out["options"] = [_clean_option(o) for o in q["options"]]
+    out["correct_index"] = _parse_correct_index(q.get("correct_index"))
+    out["explanation"] = str(q["explanation"]).strip()
+    out["hint"] = str(q.get("hint") or "").strip()
+    return out
+
+
+def _pack_mode(questions: list[dict[str, Any]]) -> str:
+    kinds = {("mcq" if q.get("type") == "mcq" else "code") for q in questions if isinstance(q, dict)}
+    if kinds == {"mcq"}:
+        return "mcq"
+    if kinds == {"code"}:
+        return "code"
+    return "mixed" if kinds else "code"
+
+
 def generate_exam_pack(provider_id: str, source_text: str, source_filename: str | None = None,
                        num_questions: int = 5, difficulty: str = "karışık", title: str | None = None,
                        focus_topics: str | None = None, model: str | None = None,
-                       custom_command: str | None = None, packs_dir: str | Path | None = None) -> dict[str, Any]:
+                       custom_command: str | None = None, packs_dir: str | Path | None = None,
+                       question_mode: str = "mixed") -> dict[str, Any]:
     start = time.monotonic()
+    question_mode = _normalize_mode(question_mode)
     source_text = (source_text or "").strip()
     if len(source_text) < 20:
         return {"ok": False, "error": "Kaynak metin çok kısa. Ders notu veya konu listesi ekle."}
@@ -519,7 +737,8 @@ def generate_exam_pack(provider_id: str, source_text: str, source_filename: str 
         num_questions = 5
     difficulty = (difficulty or "karışık").strip() or "karışık"
 
-    prompt = _build_generation_prompt(source_text, source_filename, num_questions, difficulty, title, focus_topics)
+    prompt = _build_generation_prompt(source_text, source_filename, num_questions, difficulty, title, focus_topics,
+                                      question_mode=question_mode)
     res = call_provider(provider_id, prompt, model=model, custom_command=custom_command, timeout=GEN_TIMEOUT)
     provider_used = res.get("provider_used") or provider_id
     if not res["ok"]:
@@ -541,6 +760,21 @@ def generate_exam_pack(provider_id: str, source_text: str, source_filename: str 
     rejected: list[str] = []
     used_ids: set[str] = set()
     for idx, rq in enumerate(raw_questions, 1):
+        rtype = str(rq.get("type") or "").strip().lower() if isinstance(rq, dict) else ""
+        if not rtype and isinstance(rq, dict):
+            # Untyped: options without solution_code is an MCQ; otherwise fall back to the pack mode.
+            if "options" in rq and "solution_code" not in rq:
+                rtype = "mcq"
+            elif question_mode == "mcq":
+                rtype = "mcq"
+        if rtype == "mcq":
+            problem = _validate_mcq(rq)
+            if problem:
+                label = str(rq.get("title") or "").strip() if isinstance(rq, dict) else ""
+                rejected.append(f"#{idx}{(' ' + label) if label else ''}: {problem}")
+                continue
+            verified.append(_normalize_mcq(rq, idx, used_ids, difficulty))
+            continue
         problem = _validate_question(rq)
         if problem:
             rejected.append(f"#{idx}: {problem}")
@@ -565,7 +799,8 @@ def generate_exam_pack(provider_id: str, source_text: str, source_filename: str 
     if not verified:
         detail = " | ".join(rejected[:6]) or "soru yok"
         return {"ok": False, "provider_used": provider_used, "generated_count": generated_count,
-                "error": f"Üretilen {generated_count} sorunun hiçbiri kendi çözümüyle testleri geçemedi. {detail}"}
+                "rejected": rejected,
+                "error": f"Üretilen {generated_count} sorunun hiçbiri doğrulamayı geçemedi. {detail}"}
 
     pack_title = (title or str(data.get("title") or "").strip() or
                   (f"{Path(source_filename).stem} Pratik Sınavı" if source_filename else "Yapay Zekâ Pratik Sınavı"))
@@ -574,7 +809,7 @@ def generate_exam_pack(provider_id: str, source_text: str, source_filename: str 
     except (TypeError, ValueError):
         exam_minutes = 0
     if exam_minutes <= 0:
-        exam_minutes = max(10, len(verified) * 8)
+        exam_minutes = max(10, sum(2 if q.get("type") == "mcq" else 8 for q in verified))
     pack_id = f"custom_{int(time.time())}_{_slugify(pack_title)}"
     description = str(data.get("description") or "").strip() or f"{provider_used} ile üretilen {len(verified)} soruluk pratik paket."
     if rejected:
@@ -587,6 +822,7 @@ def generate_exam_pack(provider_id: str, source_text: str, source_filename: str 
         "order": 100,
         "exam_minutes": exam_minutes,
         "provider": provider_used,
+        "question_mode": _pack_mode(verified),
         "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "source_filename": source_filename or "",
         "questions": verified,
@@ -615,7 +851,16 @@ COACH_MODES = {
                       "küçük bir örnek göster. En fazla 10 satır."),
     "review": ("Öğrencinin kodunu sınav gözüyle incele: doğruluk, sınır durumları, okunabilirlik, sınavda puan "
                "kaybettirecek tuzaklar. Maddeler hâlinde kısa yaz. Tam çözüm kodu VERME. En fazla 12 satır."),
+    "explain_mcq": ("Öğrencinin seçtiği şıkkın neden doğru ya da yanlış olduğunu sade Türkçeyle açıkla. Yanlışsa "
+                    "hangi düşünce hatasına düştüğünü göster ve doğru şıkkın neden doğru olduğunu anlat. "
+                    "Kısa tut, en fazla 10 satır."),
 }
+
+MCQ_HINT_TASK = ("Öğrenci çoktan seçmeli bir soruda takıldı. Doğru şıkkı SÖYLEME, şık harfi veya şık metni "
+                 "üzerinden ipucu VERME, şıkları eleme. Konuyu hatırlatan bir Sokratik soru ve 1-2 kısa ipucu yaz. "
+                 "En fazla 5 satır.")
+
+OPTION_LABELS = "ABCD"
 
 
 def _summarize_result(last_result: Any) -> str:
@@ -635,17 +880,82 @@ def _summarize_result(last_result: Any) -> str:
     return "\n".join(lines)
 
 
+def _coerce_index(value: Any) -> int | None:
+    idx = _parse_correct_index(value)
+    return idx if idx is not None and 0 <= idx <= 3 else None
+
+
+def _label(idx: int | None, options: list[str]) -> str:
+    if idx is None or not 0 <= idx < len(options):
+        return "(seçim yok)"
+    return f"{OPTION_LABELS[idx]}) {options[idx]}"
+
+
+def _build_mcq_coach_prompt(q: dict[str, Any], mode: str, selected_index: Any) -> str:
+    options = [str(o) for o in (q.get("options") or [])][:4]
+    opts_text = "\n".join(f"{OPTION_LABELS[i]}) {o}" for i, o in enumerate(options)) or "(şık yok)"
+    snippet = q.get("code_snippet")
+    snippet_block = f"\nKod:\n```\n{snippet}\n```\n" if isinstance(snippet, str) and snippet.strip() else ""
+    header = f"""Sen KodLab'da sınava hazırlanan bir öğrenciye koçluk yapan sabırlı bir hocasın.
+Yanıtı Türkçe, kısa ve net yaz. Markdown kullanabilirsin.
+"""
+    question_block = f"""SORU: {q.get('title', '')}
+Konu: {q.get('topic', '')}
+Metin:
+{q.get('prompt', '')}
+{snippet_block}
+Şıklar:
+{opts_text}
+"""
+    if mode == "explain_mcq":
+        sel = _coerce_index(selected_index)
+        correct = _coerce_index(q.get("correct_index"))
+        if sel is None:
+            verdict = "Öğrenci henüz bir şık seçmedi; doğru şıkkı ve nedenini açıkla."
+        elif correct is not None and sel == correct:
+            verdict = "Öğrencinin seçimi DOĞRU. Neden doğru olduğunu ve diğer şıkların neden elendiğini pekiştir."
+        else:
+            verdict = "Öğrencinin seçimi YANLIŞ. Seçtiği şıkkın neden yanlış olduğunu ve doğru şıkkı açıkla."
+        expl = str(q.get("explanation") or "").strip()
+        return f"""{header}
+GÖREV: {COACH_MODES['explain_mcq']}
+
+{question_block}
+ÖĞRENCİNİN SEÇİMİ: {_label(sel, options)}
+DOĞRU CEVAP: {_label(correct, options)}
+{verdict}
+{('Kaynak açıklama (kendi sözlerinle genişlet): ' + expl) if expl else ''}
+"""
+    task = MCQ_HINT_TASK if mode == "hint" else COACH_MODES.get(mode, MCQ_HINT_TASK)
+    return f"""{header}
+GÖREV: {task}
+
+{question_block}"""
+
+
 def ask_ai_coach(provider_id: str, question: dict[str, Any], code: str, mode: str,
                  last_result: Any = None, model: str | None = None,
-                 custom_command: str | None = None) -> dict[str, Any]:
+                 custom_command: str | None = None, selected_index: Any = None) -> dict[str, Any]:
     start = time.monotonic()
     mode = (mode or "hint").strip()
     if mode not in COACH_MODES:
-        return {"ok": False, "error": f"Geçersiz mod: {mode}. (hint, explain_error, review)"}
-    q = question or {}
-    tests_preview = "\n".join(f"- {t.get('name')}: {t.get('code')}" for t in (q.get("tests") or [])[:8]
-                              if isinstance(t, dict))
-    prompt = f"""Sen KodLab'da Python sınavına hazırlanan bir öğrenciye koçluk yapan sabırlı bir hocasın.
+        return {"ok": False, "error": f"Geçersiz mod: {mode}. (hint, explain_error, review, explain_mcq)"}
+    q = dict(question or {})
+    q.pop("solution_code", None)  # defense in depth: never send the reference solution
+    if q.get("type") == "mcq":
+        if mode not in ("hint", "explain_mcq"):
+            mode = "hint"
+        if mode == "hint":
+            # Never leak the answer into a hint prompt.
+            q.pop("correct_index", None)
+            q.pop("explanation", None)
+        prompt = _build_mcq_coach_prompt(q, mode, selected_index)
+    else:
+        if mode == "explain_mcq":
+            return {"ok": False, "error": "explain_mcq modu yalnız çoktan seçmeli sorular için.", "mode": mode}
+        tests_preview = "\n".join(f"- {t.get('name')}: {t.get('code')}" for t in (q.get("tests") or [])[:8]
+                                  if isinstance(t, dict))
+        prompt = f"""Sen KodLab'da Python sınavına hazırlanan bir öğrenciye koçluk yapan sabırlı bir hocasın.
 Yanıtı Türkçe, kısa ve net yaz. Markdown kullanabilirsin.
 
 GÖREV: {COACH_MODES[mode]}

@@ -6,9 +6,11 @@
   "order": 2,
   "exam_minutes": 45,
   "provider": "builtin",
+  "question_mode": "code",
   "questions": [
     {
       "id": "a2_q1_cember",
+      "type": "code",
       "title": "Soru 1: İki Çember Arasındaki Konum",
       "topic": "Koşullar (if-elif-else)",
       "difficulty": "kolay",
@@ -35,6 +37,7 @@
     },
     {
       "id": "a2_q2_hazine",
+      "type": "code",
       "title": "Soru 2: 3x3 Hazine Oyunu (if-elif-else)",
       "topic": "Koşullar & Sınır Kontrolü",
       "difficulty": "kolay",
@@ -60,6 +63,7 @@
     },
     {
       "id": "a2_q3_carpim",
+      "type": "code",
       "title": "Soru 3: for Döngüsü ile Aralık Çarpımı",
       "topic": "for Döngüsü",
       "difficulty": "kolay",
@@ -86,6 +90,7 @@
     },
     {
       "id": "a2_q4_kare_toplam",
+      "type": "code",
       "title": "Soru 4: while True + break ile Kareler Toplamı",
       "topic": "while Döngüsü & break",
       "difficulty": "orta",
@@ -112,6 +117,7 @@
     },
     {
       "id": "a2_q5_matris",
+      "type": "code",
       "title": "Soru 5: 2D Matris İç İçe Döngü",
       "topic": "İç İçe Döngüler & Matris",
       "difficulty": "orta",
@@ -138,6 +144,7 @@
     },
     {
       "id": "a2_q6_faktoriyel",
+      "type": "code",
       "title": "Soru 6: while ile Faktöriyel",
       "topic": "while Döngüsü",
       "difficulty": "kolay",
@@ -163,6 +170,7 @@
     },
     {
       "id": "a2_q7_fibonacci",
+      "type": "code",
       "title": "Soru 7: Fibonacci Dizisi (Döngü)",
       "topic": "Döngüler & Çoklu Atama",
       "difficulty": "orta",
@@ -185,6 +193,7 @@
     },
     {
       "id": "a2_q8_heron_daire",
+      "type": "code",
       "title": "Soru 8: Heron Üçgen Alanı & Varsayılan Parametreli Daire",
       "topic": "Fonksiyonlar & math",
       "difficulty": "orta",
@@ -210,6 +219,7 @@
     },
     {
       "id": "a2_q9_divmod_lambda",
+      "type": "code",
       "title": "Soru 9: Çoklu Return + divmod() ve lambda",
       "topic": "divmod & lambda",
       "difficulty": "kolay",
@@ -235,6 +245,7 @@
     },
     {
       "id": "a2_q10_args_kwargs",
+      "type": "code",
       "title": "Soru 10: *args ve **kwargs Kullanımı",
       "topic": "*args & **kwargs",
       "difficulty": "orta",

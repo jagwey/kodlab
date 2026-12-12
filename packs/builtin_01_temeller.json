@@ -6,9 +6,11 @@
   "order": 1,
   "exam_minutes": 40,
   "provider": "builtin",
+  "question_mode": "code",
   "questions": [
     {
       "id": "a1_q1_denklem",
+      "type": "code",
       "title": "Soru 1: Matematiksel Denklem ve Yuvarlama",
       "topic": "Operatörler & Öncelik",
       "difficulty": "kolay",
@@ -39,6 +41,7 @@
     },
     {
       "id": "a1_q2_bilesik",
+      "type": "code",
       "title": "Soru 2: Bileşik Atama & Tip Dönüşümü",
       "topic": "Bileşik Atama & Casting",
       "difficulty": "kolay",
@@ -65,6 +68,7 @@
     },
     {
       "id": "a1_q3_kosegen",
+      "type": "code",
       "title": "Soru 3: İki Nokta Uzaklık & Köşegenden Kare Alanı",
       "topic": "Geometri Formülleri",
       "difficulty": "kolay",
@@ -95,6 +99,7 @@
     },
     {
       "id": "a1_q4_string",
+      "type": "code",
       "title": "Soru 4: String strip, Slicing & Tersten Büyütme",
       "topic": "String İşlemleri",
       "difficulty": "kolay",
@@ -121,6 +126,7 @@
     },
     {
       "id": "a1_q5_tarih",
+      "type": "code",
       "title": "Soru 5: split('/') ile Tarih Parçalama",
       "topic": "String split & f-string",
       "difficulty": "kolay",
@@ -147,6 +153,7 @@
     },
     {
       "id": "a1_q6_liste",
+      "type": "code",
       "title": "Soru 6: Liste sort, pop, del & reverse",
       "topic": "Listeler",
       "difficulty": "kolay",
@@ -173,6 +180,7 @@
     },
     {
       "id": "a1_q7_zar",
+      "type": "code",
       "title": "Soru 7: random.choices ile Zar Olasılığı",
       "topic": "random Modülü",
       "difficulty": "orta",
@@ -199,6 +207,7 @@
     },
     {
       "id": "a1_q8_demet",
+      "type": "code",
       "title": "Soru 8: Demet Dilimleme & Tek Elemanlı Demet",
       "topic": "Demetler (Tuples)",
       "difficulty": "orta",
@@ -225,6 +234,7 @@
     },
     {
       "id": "a1_q9_sozluk",
+      "type": "code",
       "title": "Soru 9: Sözlük get() vs setdefault() & pop()",
       "topic": "Sözlükler (Dict)",
       "difficulty": "orta",
@@ -251,6 +261,7 @@
     },
     {
       "id": "a1_q10_kume",
+      "type": "code",
       "title": "Soru 10: Küme (Set) İşlemleri",
       "topic": "Kümeler (Sets)",
       "difficulty": "kolay",

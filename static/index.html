@@ -43,16 +43,18 @@
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7.5 4h9v5a4.5 4.5 0 0 1-9 0zM7.5 6H4.5a3 3 0 0 0 3 4M16.5 6h3a3 3 0 0 1-3 4M12 13.5V17M8.5 20.5h7M9.5 17h5v3.5h-5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7L3.5 12l5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><circle cx="6" cy="7" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6" cy="12" r="1.8" fill="currentColor"/><circle cx="6" cy="17" r="1.8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 7h9M10.5 12h9M10.5 17h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-mix" viewBox="0 0 24 24"><path d="M4 7h3.5c4 0 5 10 9 10H20M4 17h3.5c1.6 0 2.6-1.6 3.4-3.4M13.1 10.4C13.9 8.6 14.9 7 16.5 7H20M17.5 4.5L20 7l-2.5 2.5M17.5 14.5L20 17l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="4" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="13" y="13" width="7" height="7" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
   </svg>
 
   <div id="app" class="app">
-    <!-- ======================= TOP BAR ======================= -->
+    <!-- ============================ TOP BAR ============================ -->
     <header class="topbar">
-      <button id="mobileMenuBtn" class="icon-btn mobile-only" type="button" aria-label="Soru listesini aç" title="Sorular">
-        <svg class="icon"><use href="#i-menu"/></svg>
-      </button>
-
-      <div class="brand" title="KodLab · Red Moon IDE">
+      <button id="brandHome" class="brand" type="button" title="Stüdyoya dön">
         <svg class="brand-moon" viewBox="0 0 40 40" aria-hidden="true">
           <defs>
             <radialGradient id="moonFill" cx="38%" cy="34%" r="72%">
@@ -77,40 +79,20 @@
             <circle cx="10.5" cy="17" r="1.1" fill="#ffd0d9" opacity=".35"/>
           </g>
         </svg>
-        <div class="brand-text">
+        <span class="brand-text">
           <span class="brand-name">Kod<b>Lab</b></span>
           <span class="brand-sub">Red Moon <span id="appVersion"></span></span>
-        </div>
-      </div>
+        </span>
+      </button>
 
-      <div class="pack-picker">
-        <svg class="icon dim"><use href="#i-layers"/></svg>
-        <select id="packSelect" aria-label="Soru paketi seç"></select>
-        <button id="packDeleteBtn" class="icon-btn danger-hover" type="button" title="Bu özel paketi sil" aria-label="Paketi sil" hidden>
-          <svg class="icon"><use href="#i-trash"/></svg>
-        </button>
-      </div>
+      <span class="topbar-spacer"></span>
 
       <div id="globalProgress" class="pill progress-pill" title="Tüm paketlerdeki ilerleme">
+        <svg class="icon accent"><use href="#i-trophy"/></svg>
         <span class="progress-ring"><span id="globalBar" class="progress-fill"></span></span>
         <span id="globalSolved" class="mono">0/0</span>
         <span class="sep">·</span>
         <span id="globalPoints" class="mono">0p</span>
-      </div>
-
-      <div class="topbar-spacer"></div>
-
-      <div class="exam-group" id="examGroup">
-        <button id="examToggle" class="switch" type="button" role="switch" aria-checked="false" title="Sınav Modu: süreli deneme, ipucu ve çözümler kilitli">
-          <span class="switch-track"><span class="switch-thumb"></span></span>
-          <span class="lbl">Sınav Modu</span>
-        </button>
-        <span id="examTimer" class="exam-timer mono" hidden>
-          <svg class="icon"><use href="#i-clock"/></svg><span id="examTimerText">00:00</span>
-        </span>
-        <button id="examFinishBtn" class="btn btn-sm btn-outline-danger" type="button" hidden>
-          <svg class="icon"><use href="#i-flag"/></svg><span>Sınavı Bitir</span>
-        </button>
       </div>
 
       <button id="providersPill" class="pill ai-pill" type="button" title="AI CLI bağlantıları">
@@ -122,50 +104,212 @@
       <button id="cheatsheetBtn" class="btn btn-ghost" type="button" title="Hızlı Özet (Python kopya kâğıdı)">
         <svg class="icon"><use href="#i-book"/></svg><span class="lbl">Hızlı Özet</span>
       </button>
-
-      <button id="generateBtn" class="btn btn-primary" type="button" title="Ders notundan AI ile yeni sınav paketi üret">
-        <svg class="icon"><use href="#i-plus"/></svg><span class="lbl">Notundan Test Üret</span>
-      </button>
     </header>
 
-    <!-- ======================= BODY ======================= -->
-    <div class="body">
-      <!-- -------- Sidebar -------- -->
-      <aside id="sidebar" class="sidebar" aria-label="Soru listesi">
-        <div class="sidebar-head">
-          <div class="sidebar-title">
-            <span>Sorular</span>
-            <span id="sidebarCount" class="count-chip mono">0</span>
-          </div>
-          <button id="sidebarToggle" class="icon-btn" type="button" title="Kenar çubuğunu daralt/genişlet" aria-label="Kenar çubuğunu daralt">
-            <svg class="icon"><use href="#i-sidebar"/></svg>
-          </button>
-        </div>
-        <div class="chips" role="tablist" aria-label="Soru filtresi">
-          <button class="chip active" type="button" data-filter="all" role="tab" aria-selected="true">Tümü</button>
-          <button class="chip" type="button" data-filter="unsolved" role="tab" aria-selected="false">Çözülmedi</button>
-          <button class="chip" type="button" data-filter="solved" role="tab" aria-selected="false">Çözüldü</button>
-        </div>
-        <ul id="questionList" class="question-list"></ul>
-        <div class="sidebar-foot">
-          <div class="nav-btns">
-            <button id="prevBtn" class="btn btn-sm btn-ghost" type="button" title="Önceki soru (Alt+↑)">
-              <svg class="icon"><use href="#i-left"/></svg><span class="lbl">Önceki</span>
-            </button>
-            <button id="nextBtn" class="btn btn-sm btn-ghost" type="button" title="Sonraki soru (Alt+↓)">
-              <span class="lbl">Sonraki</span><svg class="icon"><use href="#i-right"/></svg>
-            </button>
-          </div>
-          <button id="resetPackProgressBtn" class="link-btn" type="button" title="Bu paketteki tüm ilerlemeyi sıfırla">
-            <svg class="icon"><use href="#i-reset"/></svg><span class="lbl">Paket ilerlemesini sıfırla</span>
-          </button>
-        </div>
-      </aside>
-      <div id="sidebarScrim" class="scrim" hidden></div>
+    <!-- ============================ VIEW 1 · STÜDYO ============================ -->
+    <main id="studioView" class="view studio-view" aria-label="Stüdyo">
+      <div class="studio-inner">
+        <section class="hero-card" aria-labelledby="heroTitle">
+          <header class="hero-head">
+            <div>
+              <h1 id="heroTitle" class="hero-title"><span class="hero-step">1</span>Notunu At <svg class="icon accent"><use href="#i-right"/></svg> <span class="hero-step">2</span>Test Hazırla</h1>
+              <p class="muted">Ders notunu, PDF'ini ya da kodunu bırak; seçtiğin AI CLI sınav tarzı sorular hazırlasın.</p>
+            </div>
+          </header>
 
-      <!-- -------- Workspace -------- -->
-      <main id="workspace" class="workspace">
-        <!-- Problem pane -->
+          <form id="generateForm" class="hero-grid" novalidate>
+            <!-- left: source -->
+            <div class="hero-source">
+              <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Dosya seç veya sürükle bırak">
+                <svg class="icon icon-lg"><use href="#i-upload"/></svg>
+                <div>
+                  <strong>Dosyanı sürükle bırak</strong> ya da <span class="link">bilgisayardan seç</span>
+                  <div class="muted small">.pdf .py .md .txt .ipynb .json .csv · en fazla 20 MB</div>
+                </div>
+                <input id="fileInput" type="file" accept=".pdf,.py,.md,.txt,.ipynb,.json,.csv,text/*,application/pdf" hidden>
+              </div>
+
+              <div class="preset-row">
+                <span class="field-label"><svg class="icon dim"><use href="#i-book"/></svg>Hazır Ders Notları</span>
+                <div id="presetList" class="preset-list"><span class="muted small">Yükleniyor…</span></div>
+              </div>
+
+              <div class="field source-field">
+                <span class="field-label">Not / Kod Metni
+                  <span class="bar-spacer"></span>
+                  <span id="sourceMeta" class="muted small mono">0 karakter</span>
+                  <button id="sourceClearBtn" class="link-btn inline" type="button" title="Metni temizle">Temizle</button>
+                </span>
+                <textarea id="sourceText" class="input mono source-text" rows="10" spellcheck="false" placeholder="Ders notunu, konu özetini ya da örnek kodları buraya yapıştır…"></textarea>
+              </div>
+            </div>
+
+            <!-- right: options -->
+            <div class="hero-options">
+              <div class="field">
+                <span class="field-label">AI Aracı
+                  <span class="bar-spacer"></span>
+                  <button id="genOpenProviders" class="link-btn inline" type="button">AI Bağlantıları</button>
+                </span>
+                <div id="genProviderPills" class="provider-pills" role="radiogroup" aria-label="AI aracı"></div>
+                <p id="genCustomHint" class="muted small" hidden>Özel CLI komutu AI Bağlantıları penceresinden ayarlanır.</p>
+              </div>
+
+              <div class="field">
+                <span class="field-label">Soru Tipi</span>
+                <div id="modeCards" class="mode-cards" role="radiogroup" aria-label="Soru tipi">
+                  <button class="mode-card" type="button" role="radio" data-mode="mcq" aria-checked="false">
+                    <svg class="icon"><use href="#i-list"/></svg>
+                    <strong>Çoktan Seçmeli</strong>
+                    <span>Şıklı &amp; çıktı tahminli (her ders/not için)</span>
+                  </button>
+                  <button class="mode-card" type="button" role="radio" data-mode="code" aria-checked="false">
+                    <svg class="icon"><use href="#i-code"/></svg>
+                    <strong>Kod Yazmalı</strong>
+                    <span>Python editörü + otomatik testler</span>
+                  </button>
+                  <button class="mode-card" type="button" role="radio" data-mode="mixed" aria-checked="false">
+                    <svg class="icon"><use href="#i-mix"/></svg>
+                    <strong>Karışık Sınav</strong>
+                    <span>Çoktan seçmeli + kod yazmalı karma</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="field-row">
+                <div class="field">
+                  <span class="field-label">Soru Sayısı</span>
+                  <div id="countChips" class="chip-group" role="radiogroup" aria-label="Soru sayısı">
+                    <button class="chip" type="button" role="radio" data-count="3">3</button>
+                    <button class="chip" type="button" role="radio" data-count="5">5</button>
+                    <button class="chip" type="button" role="radio" data-count="8">8</button>
+                    <button class="chip" type="button" role="radio" data-count="10">10</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <span class="field-label">Zorluk</span>
+                  <div id="diffChips" class="chip-group" role="radiogroup" aria-label="Zorluk">
+                    <button class="chip" type="button" role="radio" data-diff="karışık">karışık</button>
+                    <button class="chip" type="button" role="radio" data-diff="kolay">kolay</button>
+                    <button class="chip" type="button" role="radio" data-diff="orta">orta</button>
+                    <button class="chip" type="button" role="radio" data-diff="zor">zor</button>
+                  </div>
+                </div>
+              </div>
+
+              <details id="genAdvanced" class="accordion fine-tune">
+                <summary><svg class="icon"><use href="#i-sliders"/></svg><span>İnce Ayarlar</span><svg class="icon chev"><use href="#i-right"/></svg></summary>
+                <div class="accordion-body fine-grid">
+                  <label class="field">
+                    <span class="field-label">Paket Başlığı</span>
+                    <input id="genTitle" class="input" type="text" maxlength="120" placeholder="ör. Vize Provası: Listeler">
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Odak Konular</span>
+                    <input id="genFocus" class="input" type="text" maxlength="300" placeholder="ör. sözlükler, dosya okuma, try/except">
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Özel Model</span>
+                    <input id="genModel" class="input mono" type="text" placeholder="boş: varsayılan model" autocomplete="off" spellcheck="false">
+                  </label>
+                </div>
+              </details>
+
+              <div id="genError" class="callout callout-error" hidden></div>
+
+              <button id="genSubmitBtn" class="btn btn-primary btn-cta" type="submit">
+                <svg class="icon"><use href="#i-spark"/></svg>Testi Hazırla<svg class="icon"><use href="#i-right"/></svg>
+              </button>
+            </div>
+          </form>
+
+          <div id="genLoading" class="gen-overlay" hidden>
+            <div class="gen-loading">
+              <div class="moon-loader" aria-hidden="true"><span></span></div>
+              <div class="gen-loading-text">
+                <strong>Sorular hazırlanıyor <span id="genElapsed" class="mono">0:00</span></strong>
+                <p id="genLoadingText" class="muted small">AI soruları yazıyor; kod sorularının testleri sunucuda doğrulanıyor. Bu işlem birkaç dakika sürebilir.</p>
+              </div>
+              <button id="genCancelBtn" class="btn btn-ghost" type="button"><svg class="icon"><use href="#i-close"/></svg>İptal</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="packs-section" aria-labelledby="packsTitle">
+          <header class="packs-head">
+            <h2 id="packsTitle"><svg class="icon accent"><use href="#i-grid"/></svg>Test Paketlerim <span id="packsCount" class="count-chip mono">0</span></h2>
+            <div id="packFilters" class="tabs" role="tablist" aria-label="Paket filtresi">
+              <button class="tab" type="button" role="tab" data-filter="all">Tümü</button>
+              <button class="tab" type="button" role="tab" data-filter="mcq">Çoktan Seçmeli</button>
+              <button class="tab" type="button" role="tab" data-filter="code">Kod Yazmalı</button>
+              <button class="tab" type="button" role="tab" data-filter="mixed">Karışık</button>
+              <button class="tab" type="button" role="tab" data-filter="mine">AI Ürettiklerim</button>
+            </div>
+          </header>
+          <div id="packGrid" class="pack-grid"><div class="muted small">Paketler yükleniyor…</div></div>
+        </section>
+      </div>
+    </main>
+
+    <!-- ============================ VIEW 2 · PLAYER ============================ -->
+    <main id="playerView" class="view player-view" aria-label="Test" hidden>
+      <header class="player-head">
+        <div class="player-head-row">
+          <button id="backToStudioBtn" class="btn btn-sm btn-ghost" type="button" title="Stüdyoya dön"><svg class="icon"><use href="#i-left"/></svg>Stüdyo</button>
+          <h1 id="playerPackTitle" class="player-title"></h1>
+          <span id="playerQBadge" class="tag mono">Soru 0 / 0</span>
+          <span class="bar-spacer"></span>
+          <button id="examToggle" class="switch" type="button" role="switch" aria-checked="false" title="Sınav Modu: süreli deneme; ipucu, çözüm ve AI Koç kilitli">
+            <span class="switch-track"><span class="switch-thumb"></span></span><span class="lbl">Sınav Modu</span>
+          </button>
+          <span id="examTimer" class="exam-timer mono" hidden><svg class="icon"><use href="#i-clock"/></svg><span id="examTimerText">00:00</span></span>
+          <button id="finishTestBtn" class="btn btn-sm btn-outline-danger" type="button"><svg class="icon"><use href="#i-flag"/></svg><span>Testi Bitir</span></button>
+        </div>
+        <nav id="stepper" class="stepper" aria-label="Sorular"></nav>
+      </header>
+
+      <div class="player-body">
+        <!-- MCQ stage -->
+        <section id="mcqStage" class="mcq-stage" aria-label="Çoktan seçmeli soru" hidden>
+          <article class="mcq-card">
+            <div id="mcqBadges" class="badges"></div>
+            <h2 id="mcqTitle" class="problem-title"></h2>
+            <div id="mcqPrompt" class="md prompt"></div>
+            <div id="mcqSnippetWrap" class="code-wrap" hidden>
+              <pre id="mcqSnippet" class="code-block mono"></pre>
+              <span class="code-lang">python</span>
+            </div>
+            <div id="mcqOptions" class="mcq-options" role="radiogroup" aria-label="Şıklar"></div>
+            <p id="mcqKeysHint" class="muted small mcq-keys">Şık seçmek için <kbd>1</kbd>–<kbd>4</kbd> ya da <kbd>A</kbd>–<kbd>D</kbd>, onaylamak için <kbd>Enter</kbd>.</p>
+
+            <div id="mcqBanner" class="mcq-banner" hidden></div>
+
+            <section id="mcqExplain" class="card mcq-explain" hidden>
+              <h3><svg class="icon"><use href="#i-bulb"/></svg>Açıklama</h3>
+              <div id="mcqExplainBody" class="md"></div>
+              <div class="mcq-coach-row">
+                <button id="mcqCoachBtn" class="btn btn-sm btn-coach" type="button"><svg class="icon"><use href="#i-spark"/></svg>AI Koç: Neden bu şık?</button>
+                <span id="mcqCoachMeta" class="muted small mono"></span>
+              </div>
+              <div id="mcqCoachBody" class="md coach-output" hidden></div>
+            </section>
+
+            <details id="mcqHint" class="accordion accordion-hint">
+              <summary><svg class="icon"><use href="#i-bulb"/></svg><span>İpucu</span><svg class="icon chev"><use href="#i-right"/></svg></summary>
+              <div id="mcqHintBody" class="accordion-body md"></div>
+            </details>
+            <p id="mcqExamNote" class="callout callout-lock small" hidden><svg class="icon"><use href="#i-lock"/></svg> Sınav Modu: cevaplar "Testi Bitir" ile değerlendirilir. İpucu ve AI Koç kapalı.</p>
+
+            <div class="mcq-actions">
+              <span class="bar-spacer"></span>
+              <button id="mcqPrimaryBtn" class="btn btn-primary" type="button" disabled>Cevabı Kontrol Et</button>
+            </div>
+          </article>
+        </section>
+
+        <!-- Code stage -->
+        <section id="codeStage" class="code-stage" aria-label="Kod yazmalı soru" hidden>
+          <div id="workspace" class="workspace">
         <section id="problemPane" class="problem-pane" aria-label="Soru">
           <div id="problemEmpty" class="empty-state">
             <svg class="empty-moon" viewBox="0 0 40 40" aria-hidden="true"><use href="#i-layers"/></svg>
@@ -300,113 +444,55 @@
             </div>
           </div>
         </section>
-      </main>
-    </div>
-  </div>
-
-  <!-- ======================= GENERATE MODAL ======================= -->
-  <div id="generateModal" class="modal-backdrop" hidden>
-    <div class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="generateTitle">
-      <header class="modal-head">
-        <div>
-          <h2 id="generateTitle"><svg class="icon accent"><use href="#i-spark"/></svg>Notundan Test Üret</h2>
-          <p class="muted small">Ders notunu ya da kodunu ver; AI soruları yazar, her sorunun referans çözümü testlerle doğrulanır.</p>
-        </div>
-        <button class="icon-btn" type="button" data-close="generateModal" aria-label="Kapat"><svg class="icon"><use href="#i-close"/></svg></button>
-      </header>
-
-      <div class="modal-body">
-        <form id="generateForm" class="gen-grid" novalidate>
-          <div class="gen-source">
-            <div id="dropZone" class="drop-zone" tabindex="0" role="button" aria-label="Dosya seç veya sürükle bırak">
-              <svg class="icon icon-lg"><use href="#i-upload"/></svg>
-              <div>
-                <strong>Dosyayı buraya bırak</strong> ya da <span class="link">seç</span>
-                <div class="muted small">.py · .md · .txt · .pdf · .ipynb · .json · .csv</div>
-              </div>
-              <input id="fileInput" type="file" accept=".py,.md,.txt,.pdf,.ipynb,.json,.csv,.html,.rst,.tex,.java,.js,.c,.cpp,text/*,application/pdf" hidden>
-            </div>
-
-            <div class="preset-row">
-              <span class="field-label">Hazır Ders Notları</span>
-              <div id="presetList" class="preset-list"><span class="muted small">Yükleniyor…</span></div>
-            </div>
-
-            <label class="field">
-              <span class="field-label">Not / Kod Metni <span id="sourceMeta" class="muted small mono">0 karakter</span></span>
-              <textarea id="sourceText" class="input mono source-text" rows="12" spellcheck="false" placeholder="Ders notunu, konu özetini ya da örnek kodları buraya yapıştır…"></textarea>
-            </label>
           </div>
-
-          <div class="gen-options">
-            <label class="field">
-              <span class="field-label">AI Sağlayıcı</span>
-              <select id="genProvider" class="input">
-                <option value="auto">Otomatik</option>
-                <option value="claude">Claude CLI</option>
-                <option value="gemini">Gemini CLI</option>
-                <option value="codex">Codex CLI</option>
-                <option value="agy">Antigravity CLI</option>
-                <option value="custom">Özel CLI</option>
-              </select>
-            </label>
-            <label class="field">
-              <span class="field-label">Model <span class="muted small">(isteğe bağlı)</span></span>
-              <input id="genModel" class="input mono" type="text" placeholder="varsayılan" autocomplete="off" spellcheck="false">
-            </label>
-            <div class="field-row">
-              <label class="field">
-                <span class="field-label">Soru Sayısı</span>
-                <select id="genCount" class="input">
-                  <option value="3">3</option>
-                  <option value="5" selected>5</option>
-                  <option value="8">8</option>
-                  <option value="10">10</option>
-                </select>
-              </label>
-              <label class="field">
-                <span class="field-label">Zorluk</span>
-                <select id="genDifficulty" class="input">
-                  <option value="karışık" selected>karışık</option>
-                  <option value="kolay">kolay</option>
-                  <option value="orta">orta</option>
-                  <option value="zor">zor</option>
-                </select>
-              </label>
-            </div>
-            <label class="field">
-              <span class="field-label">Paket Başlığı <span class="muted small">(isteğe bağlı)</span></span>
-              <input id="genTitle" class="input" type="text" maxlength="120" placeholder="ör. Vize Provası: Listeler">
-            </label>
-            <label class="field">
-              <span class="field-label">Odak Konular <span class="muted small">(isteğe bağlı)</span></span>
-              <input id="genFocus" class="input" type="text" maxlength="300" placeholder="ör. sözlükler, dosya okuma, try/except">
-            </label>
-            <p id="genCustomHint" class="muted small" hidden>Özel CLI komutu <button type="button" class="link-btn inline" id="genOpenProviders">AI Bağlantıları</button> penceresinden ayarlanır.</p>
-          </div>
-        </form>
-
-        <div id="genError" class="callout callout-error" hidden></div>
-
-        <div id="genLoading" class="gen-loading" hidden>
-          <div class="moon-loader" aria-hidden="true"><span></span></div>
-          <div>
-            <strong>Sorular hazırlanıyor <span id="genElapsed" class="mono">0:00</span></strong>
-            <p class="muted small">AI notunu okuyup soruları yazıyor. Ardından her sorunun referans çözümü kendi testleriyle çalıştırılıyor; geçemeyen soru pakete girmez. Bu genelde 1–4 dakika sürer.</p>
-          </div>
-        </div>
+        </section>
       </div>
 
-      <footer class="modal-foot">
-        <span class="muted small">Üretilen paket yalnız bu bilgisayarda saklanır.</span>
-        <span class="bar-spacer"></span>
-        <button id="genCancelBtn" class="btn btn-ghost" type="button">Vazgeç</button>
-        <button id="genSubmitBtn" class="btn btn-primary" type="submit" form="generateForm">
-          <svg class="icon"><use href="#i-spark"/></svg>Testi Üret
-        </button>
+      <footer class="player-foot">
+        <button id="prevQBtn" class="btn btn-ghost" type="button"><svg class="icon"><use href="#i-left"/></svg>Önceki Soru</button>
+        <span id="qCounter" class="mono muted">Soru 0 / 0</span>
+        <button id="nextQBtn" class="btn btn-primary" type="button">Sonraki Soru<svg class="icon"><use href="#i-right"/></svg></button>
       </footer>
-    </div>
+    </main>
+
+    <!-- ============================ VIEW 3 · RESULTS ============================ -->
+    <main id="resultsView" class="view results-view" aria-label="Sonuçlar" hidden>
+      <div class="results-inner">
+        <section class="results-hero card">
+          <div class="results-top">
+            <div id="resGrade" class="grade-badge">--</div>
+            <div class="results-headline">
+              <span id="resModeTag" class="tag tag-violet">Alıştırma</span>
+              <h1 id="resPackName" class="results-title"></h1>
+              <p class="results-score"><span id="resScore" class="mono">0 / 0</span> <span class="muted">puan</span></p>
+            </div>
+          </div>
+          <div class="res-stats">
+            <div class="stat stat-pass"><span class="stat-label">Doğru</span><span id="resCorrect" class="stat-value mono">0</span></div>
+            <div class="stat stat-fail"><span class="stat-label">Yanlış</span><span id="resWrong" class="stat-value mono">0</span></div>
+            <div class="stat stat-blank"><span class="stat-label">Boş</span><span id="resBlank" class="stat-value mono">0</span></div>
+            <div class="stat"><span class="stat-label">Süre</span><span id="resElapsed" class="stat-value mono">—</span></div>
+          </div>
+          <div class="res-accuracy">
+            <span class="stat-label">İsabet</span>
+            <div class="score-bar"><span id="resAccuracyBar"></span></div>
+            <span id="resAccuracyText" class="mono">%0</span>
+          </div>
+          <div class="results-actions">
+            <button id="resRetryWrongBtn" class="btn btn-primary" type="button"><svg class="icon"><use href="#i-target"/></svg>Sadece Yanlışları Tekrar Çöz</button>
+            <button id="resAiWeakBtn" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-spark"/></svg>Yanlış Konulardan AI Test Üret</button>
+            <button id="resRestartBtn" class="btn btn-ghost" type="button"><svg class="icon"><use href="#i-reset"/></svg>Baştan Çöz</button>
+            <button id="resStudioBtn" class="btn btn-ghost" type="button"><svg class="icon"><use href="#i-grid"/></svg>Stüdyoya Dön</button>
+          </div>
+        </section>
+        <section class="results-breakdown">
+          <h2 class="section-label">Soru Dökümü</h2>
+          <ul id="resBreakdown" class="breakdown-list res-list"></ul>
+        </section>
+      </div>
+    </main>
   </div>
+
 
   <!-- ======================= PROVIDERS MODAL ======================= -->
   <div id="providersModal" class="modal-backdrop" hidden>
@@ -445,37 +531,6 @@
           <input id="defaultModelInput" class="input mono" type="text" placeholder="boş bırakılırsa CLI varsayılanı" autocomplete="off" spellcheck="false">
         </label>
       </div>
-    </div>
-  </div>
-
-  <!-- ======================= EXAM SUMMARY MODAL ======================= -->
-  <div id="examModal" class="modal-backdrop" hidden>
-    <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="examModalTitle">
-      <header class="modal-head">
-        <div>
-          <h2 id="examModalTitle"><svg class="icon accent"><use href="#i-trophy"/></svg>Sınav Sonucu</h2>
-          <p id="examPackName" class="muted small"></p>
-        </div>
-        <button class="icon-btn" type="button" data-close="examModal" aria-label="Kapat"><svg class="icon"><use href="#i-close"/></svg></button>
-      </header>
-      <div class="modal-body">
-        <div class="score-hero">
-          <div id="examGrade" class="grade-badge">--</div>
-          <div class="score-stats">
-            <div class="stat"><span class="stat-label">Puan</span><span id="examScore" class="stat-value mono">0 / 0</span></div>
-            <div class="stat"><span class="stat-label">Başarı</span><span id="examPercent" class="stat-value mono">%0</span></div>
-            <div class="stat"><span class="stat-label">Süre</span><span id="examElapsed" class="stat-value mono">00:00</span></div>
-          </div>
-        </div>
-        <div class="score-bar"><span id="examScoreBar"></span></div>
-        <h3 class="section-label">Soru Dökümü</h3>
-        <ul id="examBreakdown" class="breakdown-list"></ul>
-      </div>
-      <footer class="modal-foot">
-        <span class="muted small">Puan yalnız sınav süresinde tüm testleri geçen sorulardan hesaplanır.</span>
-        <span class="bar-spacer"></span>
-        <button id="examCloseBtn" class="btn btn-primary" type="button">Tamam</button>
-      </footer>
     </div>
   </div>
 

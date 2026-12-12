@@ -6,9 +6,11 @@
   "order": 3,
   "exam_minutes": 50,
   "provider": "builtin",
+  "question_mode": "code",
   "questions": [
     {
       "id": "a3_s1_not",
+      "type": "code",
       "title": "Sınav 1: Vize / Final & Final Barajı",
       "topic": "Koşullar & Öncelik",
       "difficulty": "kolay",
@@ -34,6 +36,7 @@
     },
     {
       "id": "a3_s2_kayit",
+      "type": "code",
       "title": "Sınav 2: Öğrenci Kodu Parçalama & Slicing",
       "topic": "String & Sözlük",
       "difficulty": "kolay",
@@ -59,6 +62,7 @@
     },
     {
       "id": "a3_s3_cekilis",
+      "type": "code",
       "title": "Sınav 3: Benzersiz Çekiliş (random.sample + tuple)",
       "topic": "random.sample & Tuple",
       "difficulty": "orta",
@@ -81,6 +85,7 @@
     },
     {
       "id": "a3_s4_personel",
+      "type": "code",
       "title": "Sınav 4: İç İçe Sözlük & Küme Kesişimi/Farkı",
       "topic": "Sözlük & Küme",
       "difficulty": "orta",
@@ -106,6 +111,7 @@
     },
     {
       "id": "a3_s5_cember_sinif",
+      "type": "code",
       "title": "Sınav 5: Çember Sınıflandırma (for + if-elif)",
       "topic": "Döngü & Geometri",
       "difficulty": "orta",
@@ -132,6 +138,7 @@
     },
     {
       "id": "a3_s6_oruntu",
+      "type": "code",
       "title": "Sınav 6: Örüntü Üretimi",
       "topic": "Döngüler & String",
       "difficulty": "orta",
@@ -158,6 +165,7 @@
     },
     {
       "id": "a3_s7_istatistik",
+      "type": "code",
       "title": "Sınav 7: *args, **kwargs, divmod() & global Sayaç",
       "topic": "*args, **kwargs & global",
       "difficulty": "zor",
@@ -184,6 +192,7 @@
     },
     {
       "id": "a3_s8_tavsan",
+      "type": "code",
       "title": "Sınav 8: Tavşan Popülasyon Simülasyonu",
       "topic": "Döngü & Simülasyon",
       "difficulty": "orta",

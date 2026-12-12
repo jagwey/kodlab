@@ -30,7 +30,7 @@ import providers  # noqa: E402
 import runner  # noqa: E402
 
 APP_NAME = "KodLab"
-APP_VERSION = "1.0.0"
+APP_VERSION = "2.0.0"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 MAX_BODY = 15 * 1024 * 1024
@@ -148,7 +148,24 @@ def load_progress() -> dict[str, Any]:
 
 
 def _empty_entry() -> dict[str, Any]:
-    return {"code": "", "passed": False, "passed_count": 0, "total_count": 0, "attempts": 0, "solved_at": None}
+    return {"code": "", "selected_index": None, "passed": False, "passed_count": 0, "total_count": 0,
+            "attempts": 0, "solved_at": None}
+
+
+def _question_type(q: Any) -> str:
+    return "mcq" if isinstance(q, dict) and q.get("type") == "mcq" else "code"
+
+
+def _mode_from_counts(mcq_count: int, code_count: int) -> str:
+    if mcq_count and not code_count:
+        return "mcq"
+    if mcq_count and code_count:
+        return "mixed"
+    return "code"
+
+
+def _valid_option_index(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 3
 
 
 def _pack_path(pack_id: str) -> Path | None:
@@ -178,8 +195,10 @@ def list_packs() -> list[dict[str, Any]]:
             continue
         if not isinstance(pack, dict):
             continue
-        questions = pack.get("questions") or []
-        qids = [q.get("id") for q in questions if isinstance(q, dict)]
+        questions = [q for q in (pack.get("questions") or []) if isinstance(q, dict)]
+        qids = [q.get("id") for q in questions]
+        mcq_count = sum(1 for q in questions if _question_type(q) == "mcq")
+        code_count = len(questions) - mcq_count
         total_points = 0
         for q in questions:
             try:
@@ -194,6 +213,9 @@ def list_packs() -> list[dict[str, Any]]:
             "order": pack.get("order", 100),
             "exam_minutes": pack.get("exam_minutes", 40),
             "provider": pack.get("provider") or ("builtin" if pack.get("builtin") else ""),
+            "question_mode": _mode_from_counts(mcq_count, code_count),
+            "mcq_count": mcq_count,
+            "code_count": code_count,
             "question_count": len(qids),
             "total_points": total_points,
             "created_at": pack.get("created_at") or "",
@@ -510,9 +532,11 @@ class KodLabHandler(BaseHTTPRequestHandler):
     def _route_post(self, path: str) -> None:
         handlers = {
             "/api/providers/login": self._post_login,
+            "/api/providers/test": self._post_provider_test,
             "/api/run-tests": self._post_run_tests,
             "/api/run-scratch": self._post_run_scratch,
             "/api/progress/save": self._post_progress_save,
+            "/api/check-mcq": self._post_check_mcq,
             "/api/progress/reset": self._post_progress_reset,
             "/api/extract-file": self._post_extract_file,
             "/api/generate-pack": self._post_generate_pack,
@@ -532,6 +556,15 @@ class KodLabHandler(BaseHTTPRequestHandler):
         pid = str(body.get("provider_id") or "")
         res = providers.open_login_terminal(pid)
         self._send_json(res, 200 if res.get("ok") else 400)
+
+    def _post_provider_test(self, body: dict[str, Any]) -> None:
+        pid = str(body.get("provider_id") or "auto")
+        res = providers.test_provider(
+            provider_id=pid,
+            model=body.get("model") or None,
+            custom_command=body.get("custom_command") or None,
+        )
+        self._send_json(res, 200)
 
     def _post_run_tests(self, body: dict[str, Any]) -> None:
         code = body.get("code")
@@ -581,16 +614,76 @@ class KodLabHandler(BaseHTTPRequestHandler):
 
     def _post_progress_save(self, body: dict[str, Any]) -> None:
         qid = body.get("question_id")
+        if not qid:
+            raise ApiError(400, "'question_id' gerekli.")
+        has_code = "code" in body
+        has_sel = "selected_index" in body
+        if not has_code and not has_sel:
+            raise ApiError(400, "'code' veya 'selected_index' gerekli.")
         code = body.get("code")
-        if not qid or not isinstance(code, str):
-            raise ApiError(400, "'question_id' ve 'code' gerekli.")
+        if has_code and not isinstance(code, str):
+            raise ApiError(400, "'code' alanı metin olmalı.")
+        sel = body.get("selected_index")
+        if has_sel and sel is not None and not _valid_option_index(sel):
+            raise ApiError(400, "'selected_index' 0-3 arası tam sayı veya null olmalı.")
         with _progress_lock:
             data = _load_progress_unlocked()
             entry = {**_empty_entry(), **data["questions"].get(str(qid), {})}
-            entry["code"] = code
+            if has_code:
+                entry["code"] = code
+            if has_sel:
+                entry["selected_index"] = sel
             data["questions"][str(qid)] = entry
             _atomic_write_json(PROGRESS_FILE, data)
         self._send_json({"ok": True})
+
+    def _post_check_mcq(self, body: dict[str, Any]) -> None:
+        pack_id = body.get("pack_id")
+        qid = body.get("question_id")
+        if not pack_id or not qid:
+            raise ApiError(400, "'pack_id' ve 'question_id' gerekli.")
+        sel = body.get("selected_index")
+        if not _valid_option_index(sel):
+            raise ApiError(400, "'selected_index' 0-3 arası tam sayı olmalı.")
+        pack, q = find_question(str(pack_id), str(qid))
+        if pack is None:
+            raise ApiError(404, f"Paket bulunamadı: {pack_id}")
+        if q is None:
+            raise ApiError(404, f"Soru bulunamadı: {qid}")
+        if _question_type(q) != "mcq":
+            raise ApiError(400, "Bu soru çoktan seçmeli değil.")
+        correct_raw = q.get("correct_index")
+        if not _valid_option_index(correct_raw):
+            raise ApiError(500, "Sorunun doğru cevabı tanımlı değil.")
+        correct_index = int(correct_raw)
+        correct = sel == correct_index
+        qkey = str(qid)
+        with _progress_lock:
+            data = _load_progress_unlocked()
+            entry = {**_empty_entry(), **data["questions"].get(qkey, {})}
+            was_passed = bool(entry.get("passed"))
+            entry["selected_index"] = sel
+            entry["attempts"] = int(entry.get("attempts") or 0) + 1
+            entry["passed"] = correct
+            entry["passed_count"] = 1 if correct else 0
+            entry["total_count"] = 1
+            newly_solved = bool(correct and not was_passed)
+            if newly_solved:
+                entry["solved_at"] = _now_iso()
+            elif not correct:
+                entry["solved_at"] = None
+            data["questions"][qkey] = entry
+            _atomic_write_json(PROGRESS_FILE, data)
+            attempts = entry["attempts"]
+        self._send_json({
+            "ok": True,
+            "correct": correct,
+            "selected_index": sel,
+            "correct_index": correct_index,
+            "explanation": str(q.get("explanation") or ""),
+            "newly_solved": newly_solved,
+            "attempts": attempts,
+        })
 
     def _post_progress_reset(self, body: dict[str, Any]) -> None:
         qid = body.get("question_id")
@@ -646,6 +739,7 @@ class KodLabHandler(BaseHTTPRequestHandler):
             model=body.get("model") or None,
             custom_command=body.get("custom_command") or None,
             packs_dir=PACKS_DIR,
+            question_mode=str(body.get("question_mode") or "mixed"),
         )
         self._send_json(res, 200 if res.get("ok") else 502)
 
@@ -656,16 +750,26 @@ class KodLabHandler(BaseHTTPRequestHandler):
         _, q = find_question(body.get("pack_id"), str(qid))
         if q is None:
             raise ApiError(404, f"Soru bulunamadı: {qid}")
+        mode = str(body.get("mode") or "hint")
         # Never leak the reference solution to the coach prompt.
         q_safe = {k: v for k, v in q.items() if k != "solution_code"}
+        selected_index = None
+        if _question_type(q) == "mcq":
+            sel = body.get("selected_index")
+            selected_index = sel if _valid_option_index(sel) else None
+            if mode != "explain_mcq":
+                # Hints (and any non-explain mode) must never see the answer.
+                q_safe.pop("correct_index", None)
+                q_safe.pop("explanation", None)
         res = providers.ask_ai_coach(
             provider_id=str(body.get("provider_id") or "auto"),
             question=q_safe,
             code=str(body.get("code") or ""),
-            mode=str(body.get("mode") or "hint"),
+            mode=mode,
             last_result=body.get("last_result"),
             model=body.get("model") or None,
             custom_command=body.get("custom_command") or None,
+            selected_index=selected_index,
         )
         self._send_json(res, 200 if res.get("ok") else 502)
 
@@ -675,10 +779,25 @@ class KodLabHandler(BaseHTTPRequestHandler):
 def ensure_dirs_and_seed() -> None:
     PACKS_DIR.mkdir(parents=True, exist_ok=True)
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    if not any(PACKS_DIR.glob("builtin_*.json")):
+    # Write any builtin pack that is missing on disk; never touch existing or custom packs.
+    try:
         import seed_exam_packs
-        packs = seed_exam_packs.seed_all()
-        print(f"[KodLab] {len(packs)} yerleşik paket oluşturuldu.", flush=True)
+        packs = seed_exam_packs.build_packs()
+    except Exception as exc:  # noqa: BLE001 - a broken seed file must not stop the server
+        print(f"[KodLab] Yerleşik paketler okunamadı: {exc}", flush=True)
+        return
+    created = 0
+    for pack in packs:
+        pid = str(pack.get("id") or "") if isinstance(pack, dict) else ""
+        if not pid.startswith("builtin_") or not PACK_ID_RE.match(pid):
+            continue
+        target = PACKS_DIR / f"{pid}.json"
+        if target.exists():
+            continue
+        _atomic_write_json(target, pack)
+        created += 1
+    if created:
+        print(f"[KodLab] {created} yerleşik paket oluşturuldu.", flush=True)
 
 
 class KodLabServer(ThreadingHTTPServer):

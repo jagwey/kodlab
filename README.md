@@ -1,24 +1,35 @@
 # KodLab
 
-**Yerel, sıfır API anahtarlı Red Moon Python Sınav IDE & AI Test Üretici.**
+**Yerel, sıfır API anahtarlı Red Moon Test Stüdyosu — Çoktan Seçmeli, Kod Yazmalı & Karışık Sınav Platformu.**
 
-KodLab, tarayıcıda çalışan yerel bir Python çalışma ve sınav ortamıdır. Haricî bir API anahtarına veya ek ücrete ihtiyaç duymadan bilgisayarınızda zaten oturum açtığınız **Claude Code (`claude`)**, **Gemini CLI (`gemini`)**, **OpenAI Codex (`codex`)**, **Google Antigravity (`agy`)** veya tanımlayacağınız **özel bir CLI** üzerinden yeni sınav paketleri üretir ve kodunuza anlık koçluk verir.
+KodLab, tarayıcıda tamamen yerel çalışan modern bir test hazırlama ve sınav çalışma stüdyosudur. Haricî bir API anahtarına ihtiyaç duymadan bilgisayarınızda zaten oturum açtığınız **Claude Code (`claude`)**, **Gemini CLI (`gemini`)**, **OpenAI Codex (`codex`)**, **Google Antigravity (`agy`)** veya **özel bir CLI** üzerinden ders notlarınızı/PDF'lerinizi saniyeler içinde **Çoktan Seçmeli**, **Kod Yazmalı** ya da **Karışık** sınavlara dönüştürür ve adım adım soru-soru çözdürür.
 
-![KodLab Red Moon IDE](docs/preview.png)
+![KodLab v2 Test Stüdyosu](docs/preview.png)
 
 ---
 
-## Öne Çıkan Özellikler
+## Öne Çıkan Özellikler (v2.0)
 
-- **28 Yerleşik Python Sınav Sorusu (3 Aşama):**
-  - **Aşama 1 (`builtin_01_temeller`):** Temeller, String & Veri Yapıları — 10 soru, 40 dk
-  - **Aşama 2 (`builtin_02_kontrol_fonksiyon`):** Koşullar, Döngüler & Fonksiyonlar — 10 soru, 45 dk
-  - **Aşama 3 (`builtin_03_deneme_sinavi`):** Gerçek Python Deneme Sınavı (100p) — 8 soru, 50 dk
-- **İzole Test Çalıştırıcı (`runner.py`):** Kodunuz ayrı bir Python alt sürecinde, zaman aşımı (timeout) korumasıyla çalışır; test sonuçları ve `AssertionError`, `NameError`, `TypeError`, `RecursionError` gibi hatalar anlaşılır Türkçe açıklamalarla raporlanır.
-- **Sınav Modu (Zamanlayıcı & AA–FF Notlandırma):** Gerçek sınav baskısını simüle eden geri sayım sayacı, puan hesabı ve dönem sonu **AA–FF** harf notu karnesi.
-- **AI Koç (API Anahtarsız):** Mevcut yerel CLI oturumunuzla çalışan akıllı eğitmen; çözümünüzdeki mantık hatalarını yakalar, ipucu verir ve takıldığınız yerde yönlendirir.
-- **PDF & Ders Notu Sürükle-Bırak Test Üretici:** Ders notlarınızı, `.pdf`, `.txt` veya `.md` dosyalarınızı sürükleyip bırakarak konunuza özel, testleri doğrulanmış yeni Python soru paketleri (`packs/custom_*.json`) oluşturabilirsiniz.
-- **Red Moon Arayüzü & Yerel Öncelikli Mimari:** Göz yormayan koyu kırmızı-obsidyen tema, sıfır bulut bağımlılığı ve tüm ilerlemenizin yerel olarak `data/progress.json` içinde saklanması.
+- **Test Stüdyosu (Notunu At → Test Hazırla):**
+  - `.pdf`, `.py`, `.md`, `.txt`, `.ipynb` dosyalarını sürükle bırak veya doğrudan metin yapıştır; bağlı CLI aracını ve soru tipini (`Çoktan Seçmeli`, `Kod Yazmalı`, `Karışık Sınav`) seçip tek tıkla test başlat.
+  - **Çoktan Seçmeli Mod (`mcq`):** Yalnızca yazılım değil her türlü ders notundan 4 şıklı sorular üretir; çıktı tahminli kod bloklarını renklendirir.
+  - **Kod Yazmalı Mod (`code`):** Üretilen her Python sorusunun referans çözümünü sunucuda kendi birim testleriyle çalıştırıp doğrulamadan pakete almaz.
+- **Sırayla Soru-Soru Test Akışı & Sonuç Analizi:**
+  - Numaralı adım çubuğu (`1..N`), geri sayımlı **Sınav Modu**, klavye kısayolları (`1–4`/`A–D`/`Enter` ile şık seçimi; `Ctrl+Enter`/`Shift+Enter` ile kod çalıştırma) ve bitişte **AA–FF** notlu analiz ekranı.
+  - Sonuç ekranından tek tıkla **"Sadece Yanlışları Tekrar Çöz"** veya **"Yanlış Konulardan AI Test Üret"** akışları.
+
+![KodLab Çoktan Seçmeli Oynatıcı](docs/preview_quiz.png)
+
+- **40 Yerleşik Python Sınav Sorusu (4 Paket):**
+  - **Hızlı Quiz (`builtin_00_hizli_quiz`):** Python Sınav Tuzakları (Çoktan Seçmeli) — **12 şıklı soru**, 15 dk, 100p
+  - **Aşama 1 (`builtin_01_temeller`):** Temeller, String & Veri Yapıları — **10 kod sorusu**, 40 dk
+  - **Aşama 2 (`builtin_02_kontrol_fonksiyon`):** Koşullar, Döngüler & Fonksiyonlar — **10 kod sorusu**, 45 dk
+  - **Aşama 3 (`builtin_03_deneme_sinavi`):** Gerçek Python Deneme Sınavı (100p) — **8 kod sorusu**, 50 dk
+- **Çoklu CLI Sağlamlığı & AI Koç:**
+  - `Otomatik` modda bir CLI hata/kota döndürürse sonraki hazır CLI'ya geçer; **AI Bağlantıları** penceresinden tek tıkla **Test Et** ve **Terminalde Giriş Aç** sunar.
+  - **AI Koç:** Çözümü sızdırmadan Sokratik ipucu (`İpucu Al`), şık açıklaması (`Neden bu şık?`), hata yorumu (`Hatamı Açıkla`) ve kod incelemesi (`Kodumu Yorumla`) verir.
+
+> Gelecek sürüm planları (Matematik/Fen/Genel dersler, Ders Analizi, Deneme Sınavı Analizi ve Fedora paketleme) için [PROGRESS.md](PROGRESS.md) dosyasına bakın.
 
 ---
 
@@ -27,12 +38,8 @@ KodLab, tarayıcıda çalışan yerel bir Python çalışma ve sınav ortamıdı
 ### Gereksinimler
 
 - **Python 3.10+** (yalnızca standart kütüphane yeterlidir; ek `pip` kurulumu gerekmez)
-- *(İsteğe bağlı — AI Test Üretici ve AI Koç için)* Aşağıdaki yerel CLI araçlarından en az biri:
-  - `claude` (Claude Code CLI — giriş: `claude`)
-  - `gemini` (Gemini CLI — giriş: `gemini`)
-  - `codex` (OpenAI Codex CLI — giriş: `codex login`)
-  - `agy` (Google Antigravity CLI — giriş: `agy`)
-  - veya arayüzden tanımlanan özel CLI komutu
+- *(PDF metni çıkarma için isteğe bağlı)* `poppler-utils` (`pdftotext`)
+- *(AI Test Üretici ve AI Koç için)* Yerel CLI araçlarından en az biri (`claude`, `gemini`, `codex`, `agy` veya özel CLI)
 
 ### 1. Doğrudan Çalıştırma
 
@@ -40,20 +47,17 @@ KodLab, tarayıcıda çalışan yerel bir Python çalışma ve sınav ortamıdı
 ./start_kodlab.sh
 ```
 
-Sunucu varsayılan olarak `http://127.0.0.1:8765` adresinde başlar ve tarayıcınızda otomatik açılır.
+Sunucu varsayılan olarak `http://127.0.0.1:8765` adresinde başlar ve tarayıcınızda açılır.
 
-### 2. Masaüstü Uygulaması & Arka Plan Servisi Kurulumu (Linux)
-
-KodLab'ı uygulama menüsüne **Red Moon** ikonuyla eklemek ve `systemd --user` servisi olarak otomatik başlatmak için:
+### 2. Masaüstü Kısayolu & Arka Plan Servisi (Linux)
 
 ```bash
 ./install_desktop.sh
 ```
 
-Bu betik şunları otomatik yapar:
-1. `static/icon.svg` dosyasını `~/.local/share/icons/hicolor/scalable/apps/kodlab.svg` konumuna kopyalar.
-2. `~/.config/systemd/user/kodlab.service` servisini kurar, etkinleştirir ve başlatır (`fnm`, `pnpm` ve `~/.local/bin` yollarını da `PATH` içine ekler).
-3. `~/.local/share/applications/kodlab.desktop` başlatıcısını oluşturur; uygulama menüsünden **KodLab** aratarak tek tıkla açabilirsiniz.
+1. `static/icon.svg` dosyasını `~/.local/share/icons/hicolor/scalable/apps/kodlab.svg` konumuna kurar.
+2. `~/.config/systemd/user/kodlab.service` servisini etkinleştirip başlatır.
+3. `~/.local/share/applications/kodlab.desktop` başlatıcısını oluşturur.
 
 ---
 
@@ -61,10 +65,11 @@ Bu betik şunları otomatik yapar:
 
 | Kısayol | İşlev |
 | --- | --- |
-| `Ctrl + Enter` | Kodu tüm birim testlerine karşı çalıştır ve doğrula |
-| `Shift + Enter` | Kodu serbest modda hızlıca çalıştır (çıktıyı gör) |
-| `Tab` | Seçili satırlara veya imlece 4 boşluk girinti ekle |
-| `Shift + Tab` | Seçili satırlardan veya mevcut satırdan girintiyi geri al |
+| `1`–`4` / `A`–`D` | Çoktan seçmeli sorularda şık seç |
+| `Enter` | Şıkkı kontrol et veya sonraki soruya geç |
+| `Ctrl + Enter` | Kod sorusunda birim testlerini çalıştır |
+| `Shift + Enter` | Serbest konsolda kodu çalıştır |
+| `Tab` / `Shift + Tab` | Editörde 4 boşluk girinti ekle / geri al |
 
 ---
 
@@ -72,19 +77,15 @@ Bu betik şunları otomatik yapar:
 
 | Dosya / Dizin | Sorumluluk |
 | --- | --- |
-| `server.py` | Yerel HTTP API ve statik dosya sunucusu (`127.0.0.1:8765`), ilerleme kaydı ve sınav yönetimi |
+| `server.py` | Yerel HTTP API (`127.0.0.1:8765`), MCQ/Kod değerlendirme, ilerleme ve paket yönetimi |
 | `runner.py` | İzole alt süreçte Python kod yürütücü, test koşucu ve Türkçe hata biçimlendirici |
-| `providers.py` | Çoklu yerel AI CLI motoru (`claude`, `gemini`, `codex`, `agy`, özel komut) — soru üretimi & AI Koç |
-| `seed_exam_packs.py` | 28 yerleşik sınav sorusunu `packs/builtin_*.json` olarak üreten ve çözümleri doğrulayan tohum betiği |
-| `start_kodlab.sh` | Tek komutla yerel sunucuyu başlatıp tarayıcıyı açan başlatıcı betik |
-| `install_desktop.sh` | Red Moon SVG ikonu, `systemd --user` servisi ve `.desktop` kısayolu kurulum betiği |
-| `static/index.html` | KodLab tek sayfa Web IDE iskeleti |
-| `static/style.css` | Red Moon koyu tema tasarım sistemi ve duyarlı yerleşim |
-| `static/app.js` | Editör kısayolları, test görünümü, Sınav Modu zamanlayıcı/notlandırma, PDF sürükle-bırak ve AI Koç istemcisi |
-| `static/icon.svg` | 512×512 vektörel Red Moon uygulama ikonu |
-| `packs/builtin_*.json` | Depo ile birlikte gelen 3 yerleşik Python sınav paketi (Git tarafından izlenir) |
-| `packs/custom_*.json` | AI Test Üretici ile oluşturulan kişisel sınav paketleri (`.gitignore` ile hariç tutulur) |
-| `data/progress.json` | Yerel kullanıcı ilerlemesi, kod taslakları ve sınav geçmişi (`.gitignore` ile hariç tutulur) |
+| `providers.py` | Çoklu yerel AI CLI motoru (`claude`, `gemini`, `codex`, `agy`, özel komut) — `mcq`/`code`/`mixed` üretimi, failover & AI Koç |
+| `seed_exam_packs.py` | 40 yerleşik soruyu (12 MCQ + 28 Kod) üreten ve doğrulayan tohum betiği |
+| `static/` | Çevrimdışı Red Moon Stüdyo, adım adım oynatıcı, Python sözdizimi editörü ve sonuç ekranı |
+| `PROGRESS.md` | Tamamlanan kilometre taşları ve v3+ vizyon yol haritası |
+| `packs/builtin_*.json` | Depoyla gelen 4 yerleşik sınav paketi |
+| `packs/custom_*.json` | Kullanıcı tarafından üretilen paketler (`.gitignore` ile hariç tutulur) |
+| `data/progress.json` | Yerel ilerleme kaydı (`.gitignore` ile hariç tutulur) |
 
 ---
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seeds the 28 built-in Python exam questions into /packs/*.json and verifies solutions."""
+"""Seeds the 40 built-in Python exam questions (12 MCQ + 28 coding) into /packs/*.json and verifies solutions."""
 
 from __future__ import annotations
 
@@ -13,6 +13,355 @@ PACKS_DIR = BASE_DIR / "packs"
 
 
 def build_packs() -> list[dict]:
+    pack0 = {
+        "id": "builtin_00_hizli_quiz",
+        "title": "Hızlı Quiz: Python Sınav Tuzakları (Çoktan Seçmeli)",
+        "description": "12 şıklı hızlı tarama: operatör önceliği, tek elemanlı demet, elif tuzağı, random gölgeleme, break/breakpoint, sözlük ve kapsam tuzakları.",
+        "builtin": True,
+        "order": 0,
+        "exam_minutes": 15,
+        "provider": "builtin",
+        "question_mode": "mcq",
+        "questions": [
+            {
+                "id": "a0_q1",
+                "type": "mcq",
+                "title": "Soru 1: Operatör Önceliği ve Bölme Tipleri",
+                "topic": "Operatörler & Öncelik",
+                "difficulty": "kolay",
+                "points": 8,
+                "prompt": "Yukarıdaki Python kodu çalıştırıldığında ekrana ne yazdırılır?",
+                "code_snippet": (
+                    "a = 2 + 3 * 2 ** 2\n"
+                    "b = 10 / 2\n"
+                    "c = 10 // 3\n"
+                    "print(a, type(b).__name__, c)"
+                ),
+                "options": [
+                    "20 int 3",
+                    "14 float 3",
+                    "14 int 3",
+                    "100 float 3.33",
+                ],
+                "correct_index": 1,
+                "explanation": (
+                    "Öncelik sırası `**` -> `*` -> `+` olduğundan `2 + 3 * 4 = 14` hesaplanır. "
+                    "Python'da `/` bölmesi tam bölünse bile her zaman `float` (`5.0`) döndürür; "
+                    "`//` ise tam sayı bölmesi yapar (`10 // 3 == 3`)."
+                ),
+                "hint": "Üs alma (`**`) çarpma ve toplamadan önce çalışır; `/` bölmesinin dönüş tipini unutma.",
+            },
+            {
+                "id": "a0_q2",
+                "type": "mcq",
+                "title": "Soru 2: String Değişmezliği (Immutability)",
+                "topic": "String İşlemleri",
+                "difficulty": "kolay",
+                "points": 8,
+                "prompt": "Yukarıdaki Python kodu çalıştırıldığında ne olur?",
+                "code_snippet": (
+                    'metin = "python"\n'
+                    'metin[0] = "S"\n'
+                    "print(metin)"
+                ),
+                "options": [
+                    "Sython yazdırır",
+                    "SyntaxError hatası verir",
+                    "TypeError hatası verir",
+                    "IndexError hatası verir",
+                ],
+                "correct_index": 2,
+                "explanation": (
+                    "Python'da string'ler değiştirilemez (immutable) yapıdadır; `metin[0] = 'S'` ataması "
+                    "`TypeError` fırlatır. İlk harfi değiştirmek için `'S' + metin[1:]` gibi yeni bir string üretilmelidir."
+                ),
+                "hint": "Python'da `str` nesnesinin tek bir karakteri indeks atamasıyla yerinde değiştirilebilir mi?",
+            },
+            {
+                "id": "a0_q3",
+                "type": "mcq",
+                "title": "Soru 3: list.sort() vs sorted() Tuzağı",
+                "topic": "Listeler",
+                "difficulty": "kolay",
+                "points": 8,
+                "prompt": "Yukarıdaki Python kodu çalıştırıldığında ekrana ne yazdırılır?",
+                "code_snippet": (
+                    "sayilar = [4, 1, 3]\n"
+                    "a = sayilar.sort()\n"
+                    "b = sorted([4, 1, 3])\n"
+                    "print(a, b)"
+                ),
+                "options": [
+                    "None [1, 3, 4]",
+                    "[1, 3, 4] [1, 3, 4]",
+                    "[1, 3, 4] None",
+                    "[4, 1, 3] [1, 3, 4]",
+                ],
+                "correct_index": 0,
+                "explanation": (
+                    "`list.sort()` listeyi yerinde (in-place) sıralar ve daima `None` döndürür (`a = None`). "
+                    "`sorted(...)` ise orijinal listeyi değiştirmeden sıralı yeni bir liste döndürür (`b = [1, 3, 4]`)."
+                ),
+                "hint": "Listeyi yerinde değiştiren metodun dönüş değeri nedir?",
+            },
+            {
+                "id": "a0_q4",
+                "type": "mcq",
+                "title": "Soru 4: random.choices() ve random.sample()",
+                "topic": "random Modülü",
+                "difficulty": "kolay",
+                "points": 8,
+                "prompt": "Yukarıdaki Python kodu çalıştırıldığında ekrana ne yazdırılır?",
+                "code_snippet": (
+                    "import random\n"
+                    "random.seed(1)\n"
+                    "x = random.choices([10, 20, 30], k=1)\n"
+                    "y = random.sample([10, 20, 30], k=2)\n"
+                    "print(type(x).__name__, len(set(y)))"
+                ),
+                "options": [
+                    "int 2",
+                    "tuple 2",
+                    "list 1",
+                    "list 2",
+                ],
+                "correct_index": 3,
+                "explanation": (
+                    "`random.choices(..., k=1)` her zaman `list` döndürür (tek eleman için `random.choice` kullanılır). "
+                    "`random.sample(..., k=2)` tekrarsız seçim yaptığı için `len(set(y))` kesinlikle `2` olur. "
+                    "(Not: Değişken veya dosya adını `random` yaparsan modülü gölgeler ve `AttributeError` alırsın.)"
+                ),
+                "hint": "`choices` (`k=1` olsa bile) hangi tipte değer döndürür? `sample` aynı elemanı tekrar seçebilir mi?",
+            },
+            {
+                "id": "a0_q5",
+                "type": "mcq",
+                "title": "Soru 5: Tek Elemanlı Demet (Tuple) Tuzağı",
+                "topic": "Demetler (Tuples)",
+                "difficulty": "kolay",
+                "points": 8,
+                "prompt": "Yukarıdaki Python kodu çalıştırıldığında ekrana ne yazdırılır?",
+                "code_snippet": (
+                    "a = (5)\n"
+                    "b = (5,)\n"
+                    "print(type(a).__name__, type(b).__name__)"
+                ),
+                "options": [
+                    "tuple tuple",
+                    "int tuple",
+                    "int int",
+                    "SyntaxError hatası verir",
+                ],
+                "correct_index": 1,
+                "explanation": (
+                    "Parantez tek başına gruplama operatörüdür; `(5)` yalnızca `int` tipinde `5` sayısıdır. "
+                    "Tek elemanlı `tuple` tanımlamak için sonda virgül zorunludur: `(5,)`."
+                ),
+                "hint": "Python'da tek elemanlı demeti belirleyen işaret parantez mi yoksa virgül mü?",
+            },
+            {
+                "id": "a0_q6",
+                "type": "mcq",
+                "title": "Soru 6: Sözlük .get() vs .setdefault() Farkı",
+                "topic": "Sözlükler (Dict)",
+                "difficulty": "kolay",
+                "points": 8,
+                "prompt": "Yukarıdaki Python kodu çalıştırıldığında ekrana ne yazdırılır?",
+                "code_snippet": (
+                    'd = {"a": 1}\n'
+                    'x = d.get("b", 0)\n'
+                    'y = d.setdefault("c", 9)\n'
+                    'print(x, y, "b" in d, "c" in d)'
+                ),
+                "options": [
+                    "0 9 True True",
+                    "None 9 False True",
+                    "0 9 False True",
+                    "KeyError hatası verir",
+                ],
+                "correct_index": 2,
+                "explanation": (
+                    "`d['b']` olmayan anahtarda `KeyError` verir. `d.get('b', 0)` hata vermeden `0` döndürür "
+                    "ama `'b'` anahtarını sözlüğe eklemez (`'b' in d == False`). "
+                    "`d.setdefault('c', 9)` ise anahtar yoksa sözlüğe ekleyip `9` döndürür (`'c' in d == True`)."
+                ),
+                "hint": "İki metoddan hangisi sözlüğü değiştirmez, hangisi eksik anahtarı sözlüğe yazar?",
+            },
+            {
+                "id": "a0_q7",
+                "type": "mcq",
+                "title": "Soru 7: Küme (Set) Kesişim, Fark ve Tekrarsızlık",
+                "topic": "Kümeler (Sets)",
+                "difficulty": "kolay",
+                "points": 8,
+                "prompt": "Yukarıdaki Python kodu çalıştırıldığında ekrana ne yazdırılır?",
+                "code_snippet": (
+                    "A = set([1, 2, 2, 3])\n"
+                    "B = {2, 3, 4}\n"
+                    "print(len(A), sorted(A & B), sorted(B - A))"
+                ),
+                "options": [
+                    "4 [2, 3] [1]",
+                    "3 [2, 3] [1]",
+                    "3 [1, 2, 3, 4] [4]",
+                    "3 [2, 3] [4]",
+                ],
+                "correct_index": 3,
+                "explanation": (
+                    "`set([1, 2, 2, 3])` tekrarlı `2` değerini tekilleştirip `{1, 2, 3}` yapar (`len(A) == 3`). "
+                    "`A & B` kesişimi (`{2, 3}`), `B - A` ise B'de olup A'da olmayan fark kümesini (`{4}`) verir."
+                ),
+                "hint": "Kümeler tekrar eden elemanları temizler; `B - A` farkında hangi kümenin elemanları kalır?",
+            },
+            {
+                "id": "a0_q8",
+                "type": "mcq",
+                "title": "Soru 8: Ardışık if vs if-elif-else Tuzağı",
+                "topic": "Koşullar (if-elif-else)",
+                "difficulty": "orta",
+                "points": 8,
+                "prompt": "Yukarıdaki Python kodu çalıştırıldığında ekrana ne yazdırılır?",
+                "code_snippet": (
+                    "puan = 92\n"
+                    'sonuc = ""\n'
+                    "if puan >= 85:\n"
+                    '    sonuc += "A"\n'
+                    "if puan >= 70:\n"
+                    '    sonuc += "B"\n'
+                    "else:\n"
+                    '    sonuc += "C"\n'
+                    "print(sonuc)"
+                ),
+                "options": [
+                    "AB",
+                    "A",
+                    "ABC",
+                    "B",
+                ],
+                "correct_index": 0,
+                "explanation": (
+                    "İkinci kontrol `elif` yerine ayrı bir `if` olduğu için hem `92 >= 85` (`'A'`) hem de "
+                    "`92 >= 70` (`'B'`) blokları çalışır ve sonuç `'AB'` olur. Tek dal seçilmek isteniyorsa `elif` kullanılmalıdır."
+                ),
+                "hint": "İkinci koşulun `elif` değil, bağımsız bir `if` olduğuna dikkat et.",
+            },
+            {
+                "id": "a0_q9",
+                "type": "mcq",
+                "title": "Soru 9: Döngülerde continue ve break Akışı",
+                "topic": "Döngüler & break/continue",
+                "difficulty": "orta",
+                "points": 9,
+                "prompt": "Yukarıdaki Python kodu çalıştırıldığında ekrana ne yazdırılır?",
+                "code_snippet": (
+                    "toplam = 0\n"
+                    "for i in range(1, 6):\n"
+                    "    if i == 2:\n"
+                    "        continue\n"
+                    "    if i == 4:\n"
+                    "        break\n"
+                    "    toplam += i\n"
+                    "print(toplam)"
+                ),
+                "options": [
+                    "10",
+                    "8",
+                    "4",
+                    "13",
+                ],
+                "correct_index": 2,
+                "explanation": (
+                    "`i=1` toplama eklenir (`1`), `i=2` `continue` ile atlanır, `i=3` eklenir (`4`), "
+                    "`i=4` olunca `break` döngüyü tamamen bitirir (`i=5` çalışmaz). "
+                    "(Not: Döngüden çıkmak için `breakpoint` değil `break` kullanılır; `breakpoint()` hata ayıklayıcıyı açar.)"
+                ),
+                "hint": "`continue` yalnızca mevcut adımı atlar; `break` döngüyü tamamen durdurur.",
+            },
+            {
+                "id": "a0_q10",
+                "type": "mcq",
+                "title": "Soru 10: global Değişken ve UnboundLocalError Kapsam Tuzağı",
+                "topic": "Fonksiyonlar & Kapsam",
+                "difficulty": "orta",
+                "points": 9,
+                "prompt": "Yukarıdaki Python kodu çalıştırıldığında ne olur?",
+                "code_snippet": (
+                    "sayac = 10\n\n"
+                    "def artir():\n"
+                    "    sayac = sayac + 1\n"
+                    "    return sayac\n\n"
+                    "print(artir())"
+                ),
+                "options": [
+                    "11 yazdırır",
+                    "UnboundLocalError hatası verir",
+                    "10 yazdırır",
+                    "NameError hatası verir",
+                ],
+                "correct_index": 1,
+                "explanation": (
+                    "Fonksiyon gövdesinde `sayac = ...` ataması bulunduğu için Python `sayac`'ı yerel (local) değişken "
+                    "sayar; sağ tarafta değeri okunurken henüz tanımlı olmadığından `UnboundLocalError` verir. "
+                    "Dıştaki değişkeni değiştirmek için ilk satıra `global sayac` yazılmalıdır."
+                ),
+                "hint": "Bir fonksiyonun içinde atama yapılan bir değişken Python tarafından hangi kapsamda değerlendirilir?",
+            },
+            {
+                "id": "a0_q11",
+                "type": "mcq",
+                "title": "Soru 11: range() Adımı ve Dilimleme (Slicing)",
+                "topic": "range & Dilimleme",
+                "difficulty": "orta",
+                "points": 9,
+                "prompt": "Yukarıdaki Python kodu çalıştırıldığında ekrana ne yazdırılır?",
+                "code_snippet": (
+                    "sayilar = list(range(2, 10, 2))\n"
+                    'print(sayilar[1:3], "KOD"[::-1])'
+                ),
+                "options": [
+                    "[4, 6] DOK",
+                    "[2, 4, 6] DOK",
+                    "[4, 6, 8] DOK",
+                    "[4, 6] KOD",
+                ],
+                "correct_index": 0,
+                "explanation": (
+                    "`range(2, 10, 2)` üst sınır 10 hariç `[2, 4, 6, 8]` listesini üretir. "
+                    "`sayilar[1:3]` bitiş indeksi 3 hariç 1. ve 2. elemanları alır (`[4, 6]`). "
+                    "`\"KOD\"[::-1]` ise `-1` adımıyla metni ters çevirerek `DOK` üretir."
+                ),
+                "hint": "Hem `range(start, stop, step)` hem de dilimleme `[bas:bit]` üst sınırı hariç tutar.",
+            },
+            {
+                "id": "a0_q12",
+                "type": "mcq",
+                "title": "Soru 12: divmod(), *args / **kwargs Tipleri ve lambda",
+                "topic": "Fonksiyonlar, *args & lambda",
+                "difficulty": "orta",
+                "points": 9,
+                "prompt": "Yukarıdaki Python kodu çalıştırıldığında ekrana ne yazdırılır?",
+                "code_snippet": (
+                    "def incele(*args, **kwargs):\n"
+                    "    return (type(args).__name__, type(kwargs).__name__)\n\n"
+                    "f = lambda x, y: divmod(x, y)\n"
+                    "print(f(17, 5), incele(1, 2, a=3))"
+                ),
+                "options": [
+                    "(3, 2) ('list', 'dict')",
+                    "(3.4, 2) ('tuple', 'dict')",
+                    "(2, 3) ('list', 'set')",
+                    "(3, 2) ('tuple', 'dict')",
+                ],
+                "correct_index": 3,
+                "explanation": (
+                    "`divmod(17, 5)` tam bölüm `3` ve kalan `2` ile `(3, 2)` demetini döndürür. "
+                    "Fonksiyonlarda `*args` pozisyonel argümanları `tuple`, `**kwargs` ise anahtarlı argümanları `dict` olarak toplar."
+                ),
+                "hint": "`divmod(a, b)` ne döndürür? `*args` ve `**kwargs` parametrelerinin Python tipleri nelerdir?",
+            },
+        ],
+    }
+
     pack1 = {
         "id": "builtin_01_temeller",
         "title": "Aşama 1: Temeller, String & Veri Yapıları",
@@ -21,6 +370,7 @@ def build_packs() -> list[dict]:
         "order": 1,
         "exam_minutes": 40,
         "provider": "builtin",
+        "question_mode": "code",
         "questions": [
             {
                 "id": "a1_q1_denklem",
@@ -346,6 +696,7 @@ def build_packs() -> list[dict]:
         "order": 2,
         "exam_minutes": 45,
         "provider": "builtin",
+        "question_mode": "code",
         "questions": [
             {
                 "id": "a2_q1_cember",
@@ -662,6 +1013,7 @@ def build_packs() -> list[dict]:
         "order": 3,
         "exam_minutes": 50,
         "provider": "builtin",
+        "question_mode": "code",
         "questions": [
             {
                 "id": "a3_s1_not",
@@ -932,7 +1284,13 @@ def build_packs() -> list[dict]:
         ]
     }
 
-    return [pack1, pack2, pack3]
+    for code_pack in (pack1, pack2, pack3):
+        code_pack["questions"] = [
+            {"id": q["id"], "type": "code", **{k: v for k, v in q.items() if k != "id"}}
+            for q in code_pack["questions"]
+        ]
+
+    return [pack0, pack1, pack2, pack3]
 
 
 def seed_all() -> list[dict]:
@@ -945,6 +1303,8 @@ def seed_all() -> list[dict]:
 
 
 def verify_all(packs: list[dict]) -> bool:
+    if str(BASE_DIR) not in sys.path:
+        sys.path.insert(0, str(BASE_DIR))
     import runner
 
     total_q = 0
@@ -953,16 +1313,47 @@ def verify_all(packs: list[dict]) -> bool:
         print(f"=== {pack['title']} ===")
         for q in pack["questions"]:
             total_q += 1
-            res = runner.run_question_tests(q["solution_code"], q["tests"], timeout=4.0)
-            status = "PASS" if res.get("ok") else "FAIL"
-            print(f"  [{status}] {q['id']} ({res.get('passed')}/{res.get('total')})")
-            if res.get("ok"):
-                passed_q += 1
+            q_type = q.get("type", "code")
+            if q_type == "mcq":
+                errors: list[str] = []
+                options = q.get("options")
+                if not isinstance(options, list) or len(options) != 4:
+                    errors.append("options must be a list of 4 items")
+                else:
+                    if not all(isinstance(opt, str) and opt.strip() for opt in options):
+                        errors.append("all 4 options must be non-empty strings")
+                    elif len({opt.strip() for opt in options}) != 4:
+                        errors.append("all 4 options must be distinct")
+                correct_index = q.get("correct_index")
+                if (
+                    not isinstance(correct_index, int)
+                    or isinstance(correct_index, bool)
+                    or not (0 <= correct_index <= 3)
+                ):
+                    errors.append("correct_index must be an int in 0..3")
+                if not isinstance(q.get("prompt"), str) or not q["prompt"].strip():
+                    errors.append("prompt must be a non-empty string")
+                if not isinstance(q.get("explanation"), str) or not q["explanation"].strip():
+                    errors.append("explanation must be a non-empty string")
+
+                if not errors:
+                    print(f"  [PASS] {q['id']} (MCQ)")
+                    passed_q += 1
+                else:
+                    print(f"  [FAIL] {q['id']} (MCQ)")
+                    for err in errors:
+                        print(f"      - {err}")
             else:
-                print(f"    Error: {res.get('error')}")
-                for t in res.get("results", []):
-                    if not t.get("passed"):
-                        print(f"      - {t.get('name')}: {t.get('error')}")
+                res = runner.run_question_tests(q["solution_code"], q["tests"], timeout=4.0)
+                status = "PASS" if res.get("ok") else "FAIL"
+                print(f"  [{status}] {q['id']} ({res.get('passed')}/{res.get('total')})")
+                if res.get("ok"):
+                    passed_q += 1
+                else:
+                    print(f"    Error: {res.get('error')}")
+                    for t in res.get("results", []):
+                        if not t.get("passed"):
+                            print(f"      - {t.get('name')}: {t.get('error')}")
     print(f"\nVerified {passed_q}/{total_q} built-in questions.")
     return passed_q == total_q
 

@@ -107,8 +107,10 @@
     model: 'kodlab.model',
     exam: 'kodlab.exam',
     layout: 'kodlab.layout',
-    sidebarCollapsed: 'kodlab.sidebarCollapsed',
-    filter: 'kodlab.filter',
+    genMode: 'kodlab.genMode',
+    genCount: 'kodlab.genCount',
+    genDiff: 'kodlab.genDiff',
+    packFilter: 'kodlab.packFilter',
     code: (p, q) => `kodlab.code.${p}.${q}`,
     codePrefix: (p) => `kodlab.code.${p}.`,
   };
@@ -120,156 +122,74 @@
     claude: 'Claude CLI',
     gemini: 'Gemini CLI',
     codex: 'Codex CLI',
-    agy: 'Antigravity CLI',
+    agy: 'Antigravity',
     custom: 'Özel CLI',
   };
-  const COACH_MODE_LABELS = { hint: 'İpucu', explain_error: 'Hata açıklaması', review: 'Kod yorumu' };
+  const COACH_MODE_LABELS = { hint: 'İpucu', explain_error: 'Hata açıklaması', review: 'Kod yorumu', explain_mcq: 'Şık açıklaması' };
   const DIFF_CLASS = { kolay: 'tag-green', orta: 'tag-amber', zor: 'tag-red' };
+  const MODE_LABELS = { mcq: 'Çoktan Seçmeli', code: 'Kod Yazmalı', mixed: 'Karışık' };
+  const PACK_FILTERS = ['all', 'mcq', 'code', 'mixed', 'mine'];
+  const GEN_MODES = ['mcq', 'code', 'mixed'];
+  const GEN_COUNTS = [3, 5, 8, 10];
+  const GEN_DIFFS = ['karışık', 'kolay', 'orta', 'zor'];
+  const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
   const providerLabel = (id) => PROVIDER_LABELS[id] || (id ? String(id) : 'AI');
+
 
   /* ------------------------------------------------------------------ *
    * DOM references (every id here exists in index.html)
    * ------------------------------------------------------------------ */
-  const D = {
-    app: $('app'),
-    mobileMenuBtn: $('mobileMenuBtn'),
-    appVersion: $('appVersion'),
-    packSelect: $('packSelect'),
-    packDeleteBtn: $('packDeleteBtn'),
-    globalProgress: $('globalProgress'),
-    globalBar: $('globalBar'),
-    globalSolved: $('globalSolved'),
-    globalPoints: $('globalPoints'),
-    examToggle: $('examToggle'),
-    examTimer: $('examTimer'),
-    examTimerText: $('examTimerText'),
-    examFinishBtn: $('examFinishBtn'),
-    providersPill: $('providersPill'),
-    providersDot: $('providersDot'),
-    providersLabel: $('providersLabel'),
-    cheatsheetBtn: $('cheatsheetBtn'),
-    generateBtn: $('generateBtn'),
+  const DOM_IDS = `
+    app brandHome appVersion globalProgress globalBar globalSolved globalPoints
+    providersPill providersDot providersLabel cheatsheetBtn
 
-    sidebarCount: $('sidebarCount'),
-    sidebarToggle: $('sidebarToggle'),
-    questionList: $('questionList'),
-    prevBtn: $('prevBtn'),
-    nextBtn: $('nextBtn'),
-    resetPackProgressBtn: $('resetPackProgressBtn'),
-    sidebarScrim: $('sidebarScrim'),
+    studioView heroTitle generateForm dropZone fileInput presetList sourceMeta sourceClearBtn sourceText
+    genOpenProviders genProviderPills genCustomHint modeCards countChips diffChips genAdvanced
+    genTitle genFocus genModel genError genSubmitBtn genLoading genElapsed genLoadingText genCancelBtn
+    packsTitle packsCount packFilters packGrid
 
-    workspace: $('workspace'),
-    problemPane: $('problemPane'),
-    problemEmpty: $('problemEmpty'),
-    problemContent: $('problemContent'),
-    problemBadges: $('problemBadges'),
-    problemTitle: $('problemTitle'),
-    problemPrompt: $('problemPrompt'),
-    trapsBox: $('trapsBox'),
-    trapsList: $('trapsList'),
-    examplesBox: $('examplesBox'),
-    examplesCode: $('examplesCode'),
-    examLockNotice: $('examLockNotice'),
-    studyAids: $('studyAids'),
-    hintAccordion: $('hintAccordion'),
-    hintBody: $('hintBody'),
-    solutionAccordion: $('solutionAccordion'),
-    solutionCode: $('solutionCode'),
-    copySolutionBtn: $('copySolutionBtn'),
-    coachBox: $('coachBox'),
-    coachProvider: $('coachProvider'),
-    coachOutput: $('coachOutput'),
-    coachMeta: $('coachMeta'),
-    coachClose: $('coachClose'),
-    coachBody: $('coachBody'),
+    playerView backToStudioBtn playerPackTitle playerQBadge examToggle examTimer examTimerText
+    finishTestBtn stepper prevQBtn qCounter nextQBtn
 
-    splitX: $('splitX'),
-    ideColumn: $('ideColumn'),
-    editorPanel: $('editorPanel'),
-    fileBadgeText: $('fileBadgeText'),
-    saveStatus: $('saveStatus'),
-    saveStatusText: $('saveStatusText'),
-    resetCodeBtn: $('resetCodeBtn'),
-    runScratchBtn: $('runScratchBtn'),
-    runTestsBtn: $('runTestsBtn'),
-    gutter: $('gutter'),
-    gutterLines: $('gutterLines'),
-    highlight: $('highlight'),
-    highlightCode: $('highlightCode'),
-    codeInput: $('codeInput'),
-    splitY: $('splitY'),
+    mcqStage mcqBadges mcqTitle mcqPrompt mcqSnippetWrap mcqSnippet mcqOptions mcqKeysHint mcqBanner
+    mcqExplain mcqExplainBody mcqCoachBtn mcqCoachMeta mcqCoachBody mcqHint mcqHintBody mcqExamNote
+    mcqPrimaryBtn
 
-    tabTests: $('tabTests'),
-    tabScratch: $('tabScratch'),
-    testsTabBadge: $('testsTabBadge'),
-    consoleStatus: $('consoleStatus'),
-    testsView: $('testsView'),
-    testSummary: $('testSummary'),
-    testOutput: $('testOutput'),
-    scratchView: $('scratchView'),
-    scratchExtra: $('scratchExtra'),
-    scratchRunBtn: $('scratchRunBtn'),
-    scratchOutput: $('scratchOutput'),
+    codeStage workspace problemPane problemEmpty problemContent problemBadges problemTitle problemPrompt
+    trapsBox trapsList examplesBox examplesCode examLockNotice studyAids hintAccordion hintBody
+    solutionAccordion solutionCode copySolutionBtn coachBox coachProvider coachOutput coachMeta
+    coachClose coachBody splitX ideColumn editorPanel fileBadge fileBadgeText saveStatus saveStatusText
+    resetCodeBtn runScratchBtn runTestsBtn editor gutter gutterLines highlight highlightCode codeInput
+    splitY consolePanel tabTests testsTabBadge tabScratch consoleStatus testsView testSummary
+    testOutput scratchView scratchExtra scratchRunBtn scratchOutput
 
-    generateModal: $('generateModal'),
-    generateForm: $('generateForm'),
-    dropZone: $('dropZone'),
-    fileInput: $('fileInput'),
-    presetList: $('presetList'),
-    sourceText: $('sourceText'),
-    sourceMeta: $('sourceMeta'),
-    genProvider: $('genProvider'),
-    genModel: $('genModel'),
-    genCount: $('genCount'),
-    genDifficulty: $('genDifficulty'),
-    genTitle: $('genTitle'),
-    genFocus: $('genFocus'),
-    genCustomHint: $('genCustomHint'),
-    genOpenProviders: $('genOpenProviders'),
-    genError: $('genError'),
-    genLoading: $('genLoading'),
-    genElapsed: $('genElapsed'),
-    genCancelBtn: $('genCancelBtn'),
-    genSubmitBtn: $('genSubmitBtn'),
+    resultsView resGrade resModeTag resPackName resScore resCorrect resWrong resBlank resElapsed
+    resAccuracyBar resAccuracyText resRetryWrongBtn resAiWeakBtn resRestartBtn resStudioBtn resBreakdown
 
-    providersModal: $('providersModal'),
-    providersRefreshBtn: $('providersRefreshBtn'),
-    defaultProviderGroup: $('defaultProviderGroup'),
-    providersList: $('providersList'),
-    customCommandInput: $('customCommandInput'),
-    defaultModelInput: $('defaultModelInput'),
+    providersModal providersTitle providersRefreshBtn defaultProviderGroup providersList
+    customCommandInput defaultModelInput
+    confirmModal confirmTitle confirmText confirmCancel confirmOk
+    drawerBackdrop cheatsheetDrawer cheatsheetTitle cheatsheetTitleText cheatsheetRefresh
+    cheatsheetClose cheatsheetBody toasts
+  `.trim().split(/\s+/);
 
-    examModal: $('examModal'),
-    examPackName: $('examPackName'),
-    examGrade: $('examGrade'),
-    examScore: $('examScore'),
-    examPercent: $('examPercent'),
-    examElapsed: $('examElapsed'),
-    examScoreBar: $('examScoreBar'),
-    examBreakdown: $('examBreakdown'),
-    examCloseBtn: $('examCloseBtn'),
-
-    confirmModal: $('confirmModal'),
-    confirmTitle: $('confirmTitle'),
-    confirmText: $('confirmText'),
-    confirmCancel: $('confirmCancel'),
-    confirmOk: $('confirmOk'),
-
-    drawerBackdrop: $('drawerBackdrop'),
-    cheatsheetDrawer: $('cheatsheetDrawer'),
-    cheatsheetTitleText: $('cheatsheetTitleText'),
-    cheatsheetRefresh: $('cheatsheetRefresh'),
-    cheatsheetClose: $('cheatsheetClose'),
-    cheatsheetBody: $('cheatsheetBody'),
-    toasts: $('toasts'),
-  };
+  const D = {};
+  for (const id of DOM_IDS) {
+    D[id] = $(id);
+    if (!D[id]) console.warn(`[KodLab] #${id} bulunamadı`);
+  }
 
   /* ------------------------------------------------------------------ *
    * State
    * ------------------------------------------------------------------ */
   const storedProvider = LS.get(K.provider, 'auto');
+  const storedGenMode = LS.get(K.genMode, 'mixed');
+  const storedGenCount = parseInt(LS.get(K.genCount, '5'), 10);
+  const storedGenDiff = LS.get(K.genDiff, 'karışık');
+  const storedPackFilter = LS.get(K.packFilter, 'all');
   const state = {
+    view: 'studio',
     providers: [],
     packs: [],
     packCache: {},          // packId -> { pack, progress }
@@ -277,12 +197,22 @@
     pack: null,
     progress: {},           // qid -> progress entry (same object as packCache[packId].progress)
     qid: null,
-    filter: ['all', 'unsolved', 'solved'].includes(LS.get(K.filter)) ? LS.get(K.filter) : 'all',
+    session: null,          // { packId, ids: string[] | null, startedAt }
+    mcqUI: {},              // `${packId}/${qid}` -> { selected, checked, result }
+    mcqBusy: false,
+    mcqCoachBusy: false,
+    mcqCoachToken: 0,
+    lastReport: null,       // results-view payload
+    finishing: false,
+    packFilter: PACK_FILTERS.includes(storedPackFilter) ? storedPackFilter : 'all',
+    genMode: GEN_MODES.includes(storedGenMode) ? storedGenMode : 'mixed',
+    genCount: GEN_COUNTS.includes(storedGenCount) ? storedGenCount : 5,
+    genDiff: GEN_DIFFS.includes(storedGenDiff) ? storedGenDiff : 'karışık',
     lastResults: {},        // `${packId}/${qid}` -> run-tests response
     provider: PROVIDER_IDS.includes(storedProvider) ? storedProvider : 'auto',
     customCommand: LS.get(K.customCommand, '') || '',
     model: LS.get(K.model, '') || '',
-    exam: null,
+    exam: null,             // { packId, packTitle, startedAt, durationMs, solved, tried, answers }
     examTimer: null,
     saveTimer: null,
     savePending: null,      // { packId, qid, code }
@@ -307,7 +237,7 @@
   };
 
   const resultKey = (p, q) => `${p}/${q}`;
-  const isMobile = () => window.matchMedia('(max-width: 860px)').matches;
+
 
   /* ------------------------------------------------------------------ *
    * API
@@ -741,10 +671,6 @@
   function closeModal(id, { force = false } = {}) {
     const m = $(id);
     if (!m || m.hidden) return;
-    if (id === 'generateModal' && state.genBusy && !force) {
-      toast('warn', 'Üretim sürüyor', 'Kapatmak için önce "İptal"e bas.');
-      return;
-    }
     m.hidden = true;
     state.modalStack = state.modalStack.filter((x) => x !== id);
     if (id === 'confirmModal' && state.confirmResolve) {
@@ -806,6 +732,39 @@
     D.cheatsheetBody.scrollTop = 0;
   }
 
+
+  /* ------------------------------------------------------------------ *
+   * Views
+   * ------------------------------------------------------------------ */
+  function showView(v) {
+    state.view = v;
+    D.studioView.hidden = v !== 'studio';
+    D.playerView.hidden = v !== 'player';
+    D.resultsView.hidden = v !== 'results';
+    document.body.dataset.view = v;
+    const scroller = v === 'studio' ? D.studioView : v === 'results' ? D.resultsView : null;
+    if (scroller) scroller.scrollTop = 0;
+  }
+
+  async function goStudio() {
+    if (state.view === 'studio') return;
+    if (examActive()) {
+      const ok = await confirmDialog({
+        title: 'Sınav sürüyor',
+        text: 'Stüdyoya dönersen sınav iptal edilir: süre durur ve puan hesaplanmaz. Cevap taslakların saklanır.',
+        okText: 'Sınavı İptal Et',
+        cancelText: 'Sınava Dön',
+        danger: true,
+      });
+      if (!ok) return;
+      abandonExam();
+    }
+    await flushSave();
+    showView('studio');
+    renderPackGrid();
+    updateGlobalProgress();
+  }
+
   /* ------------------------------------------------------------------ *
    * Packs
    * ------------------------------------------------------------------ */
@@ -824,35 +783,108 @@
       return false;
     }
     state.packs = sortPacks(Array.isArray(r.packs) ? r.packs : []);
-    renderPackSelect();
+    renderPackGrid();
     updateGlobalProgress();
     return true;
   }
 
-  const refreshPacks = loadPacks;
-
   function packMeta(id) { return state.packs.find((p) => p.id === id) || null; }
 
-  function renderPackSelect() {
-    const sel = D.packSelect;
-    sel.replaceChildren();
-    const builtin = state.packs.filter((p) => p.builtin);
-    const custom = state.packs.filter((p) => !p.builtin);
-    const opt = (p) => h('option', { value: p.id }, `${p.title} — ${p.solved_count || 0}/${p.question_count || 0}`);
-    if (builtin.length) sel.append(h('optgroup', { label: 'Hazır Paketler' }, builtin.map(opt)));
-    if (custom.length) sel.append(h('optgroup', { label: 'Benim Paketlerim' }, custom.map(opt)));
-    if (!state.packs.length) sel.append(h('option', { value: '' }, 'Paket yok'));
-    if (state.packId && packMeta(state.packId)) sel.value = state.packId;
-    updatePackControls();
+  /** 'mcq' | 'code' | 'mixed' for a pack list item or a full pack. */
+  function packMode(p) {
+    if (!p) return 'code';
+    if (GEN_MODES.includes(p.question_mode)) return p.question_mode;
+    let mcq = Number(p.mcq_count);
+    let code = Number(p.code_count);
+    if (!Number.isFinite(mcq) || !Number.isFinite(code)) {
+      const qs = Array.isArray(p.questions) ? p.questions : [];
+      mcq = qs.filter((q) => qType(q) === 'mcq').length;
+      code = qs.length - mcq;
+    }
+    if (mcq && code) return 'mixed';
+    return mcq ? 'mcq' : 'code';
   }
 
-  function updatePackControls() {
-    const meta = packMeta(state.packId);
-    D.packDeleteBtn.hidden = !meta || !!meta.builtin;
-    const locked = !!state.exam;
-    D.packSelect.disabled = locked || !state.packs.length;
-    D.packDeleteBtn.disabled = locked;
-    D.resetPackProgressBtn.disabled = locked || !state.pack;
+  function packModeTag(mode) {
+    const cls = { mcq: 'tag-violet', code: 'tag-amber', mixed: 'tag-red' }[mode] || 'tag-muted';
+    const ic = { mcq: 'list', code: 'code', mixed: 'mix' }[mode] || 'code';
+    return h('span', { class: `tag ${cls}` }, icon(ic), MODE_LABELS[mode] || mode);
+  }
+
+  function packCountText(p) {
+    const mode = packMode(p);
+    const total = Number(p.question_count) || 0;
+    if (mode === 'mixed' && (Number(p.mcq_count) || Number(p.code_count))) {
+      return `${Number(p.mcq_count) || 0} MCQ · ${Number(p.code_count) || 0} Kod`;
+    }
+    return `${total} soru`;
+  }
+
+  function setPackFilter(f) {
+    if (!PACK_FILTERS.includes(f)) return;
+    state.packFilter = f;
+    LS.set(K.packFilter, f);
+    renderPackGrid();
+  }
+
+  function renderPackGrid() {
+    $$('.tab[data-filter]', D.packFilters).forEach((t) => {
+      t.setAttribute('aria-selected', t.dataset.filter === state.packFilter ? 'true' : 'false');
+    });
+    D.packsCount.textContent = String(state.packs.length);
+    const f = state.packFilter;
+    const list = state.packs.filter((p) => {
+      if (f === 'all') return true;
+      if (f === 'mine') return !p.builtin;
+      return packMode(p) === f;
+    });
+    if (!list.length) {
+      const msg = !state.packs.length
+        ? 'Henüz paket yok. Yukarıdan bir not bırakıp "Testi Hazırla"ya bas.'
+        : f === 'mine' ? 'AI ile ürettiğin paket yok. Notunu bırak, ilk testini hazırla.' : 'Bu filtrede paket yok.';
+      D.packGrid.replaceChildren(h('div', { class: 'pack-empty' }, icon('layers', 'icon icon-lg'), h('p', null, msg)));
+      return;
+    }
+    D.packGrid.replaceChildren(...list.map(packCard));
+  }
+
+  function packCard(p) {
+    const solved = Number(p.solved_count) || 0;
+    const total = Number(p.question_count) || 0;
+    const pct = total ? Math.round((solved / total) * 100) : 0;
+    const mode = packMode(p);
+    const mins = Number(p.exam_minutes) || 0;
+    const done = total > 0 && solved >= total;
+
+    const head = h('div', { class: 'pack-card-head' }, h('h3', { title: p.title || '' }, p.title || 'Adsız paket'));
+    if (!p.builtin) {
+      const del = h('button', { class: 'icon-btn pack-del', type: 'button', title: 'Paketi sil', 'aria-label': `${p.title || 'Paket'} sil` }, icon('trash'));
+      del.addEventListener('click', (e) => { e.stopPropagation(); deletePack(p.id); });
+      head.append(del);
+    }
+
+    const meta = h('div', { class: 'pack-meta' },
+      packModeTag(mode),
+      h('span', { class: 'tag' }, packCountText(p)),
+      mins ? h('span', { class: 'tag tag-muted', title: 'Sınav Modu süresi' }, icon('clock'), `${mins} dk`) : null,
+      Number(p.total_points) ? h('span', { class: 'tag tag-points' }, `${fmtNum(Number(p.total_points))}p`) : null,
+      p.builtin ? null : h('span', { class: 'tag tag-muted', title: p.provider ? `Üreten: ${providerLabel(p.provider)}` : 'AI ile üretildi' }, icon('spark'), p.provider ? providerLabel(p.provider) : 'AI'));
+
+    const progress = h('div', { class: 'pack-progress', title: `${solved}/${total} soru çözüldü` },
+      h('div', { class: 'score-bar' }, h('span', { style: `width:${pct}%` })),
+      h('span', { class: 'mono' }, `${solved}/${total}`));
+
+    const start = h('button', { class: 'btn btn-primary btn-sm', type: 'button' }, solved > 0 && !done ? 'Devam Et' : 'Teste Başla', icon('right'));
+    start.addEventListener('click', () => openPack(p.id, { fresh: done }));
+    const exam = h('button', { class: 'btn btn-ghost btn-sm', type: 'button', title: mins ? `${mins} dakikalık süreli deneme` : 'Süreli deneme' }, icon('clock'), 'Sınav Modu');
+    exam.addEventListener('click', () => startPackExam(p.id));
+
+    return h('article', { class: `pack-card${done ? ' is-done' : ''}`, dataset: { packId: p.id } },
+      head,
+      p.description ? h('p', { class: 'pack-desc' }, p.description) : h('p', { class: 'pack-desc muted' }, ' '),
+      meta,
+      progress,
+      h('div', { class: 'pack-actions' }, start, exam));
   }
 
   function updateGlobalProgress() {
@@ -886,58 +918,71 @@
     }
   }
 
-  async function selectPack(id, { questionId = null, force = false } = {}) {
-    if (!id) return;
-    if (state.exam && state.exam.packId !== id) {
-      toast('warn', 'Sınav sürüyor', 'Sınav bitmeden paket değiştirilemez.');
-      D.packSelect.value = state.packId || '';
-      return;
+  async function ensurePack(id, force = false) {
+    let cached = state.packCache[id];
+    if (cached && !force) return cached;
+    const r = await api(`/api/packs/${encodeURIComponent(id)}`);
+    if (!r.ok || !r.pack) {
+      toast('error', 'Paket açılamadı', r.error || 'Bilinmeyen hata.');
+      return null;
     }
+    cached = { pack: r.pack, progress: r.progress || {} };
+    state.packCache[id] = cached;
+    return cached;
+  }
+
+  /**
+   * Open a pack in the player.
+   *  ids:        restrict the session to these question ids (retry wrong answers)
+   *  questionId: start at this question
+   *  fresh:      start at Soru 1 instead of the saved position
+   */
+  async function openPack(id, { ids = null, questionId = null, fresh = false, force = false } = {}) {
+    if (!id) return false;
+    if (state.exam && state.exam.packId !== id) abandonExam();
     await flushSave();
     const seq = ++state.selectSeq;
-    let cached = state.packCache[id];
-    if (!cached || force) {
-      const r = await api(`/api/packs/${encodeURIComponent(id)}`);
-      if (seq !== state.selectSeq) return;
-      if (!r.ok || !r.pack) {
-        toast('error', 'Paket açılamadı', r.error || 'Bilinmeyen hata.');
-        D.packSelect.value = state.packId || '';
-        return;
-      }
-      cached = { pack: r.pack, progress: r.progress || {} };
-      state.packCache[id] = cached;
+    const cached = await ensurePack(id, force);
+    if (!cached || seq !== state.selectSeq) return false;
+    const all = Array.isArray(cached.pack.questions) ? cached.pack.questions : [];
+    if (!all.length) {
+      toast('warn', 'Bu pakette soru yok', cached.pack.title || '');
+      return false;
     }
     state.packId = id;
     state.pack = cached.pack;
     state.progress = cached.progress;
+    state.session = { packId: id, ids: Array.isArray(ids) && ids.length ? ids.slice() : null, startedAt: Date.now() };
     LS.set(K.activePack, id);
-    D.packSelect.value = id;
-    updatePackControls();
-    updateGlobalProgress();
 
     const qs = questions();
-    let qid = questionId || LS.get(K.activeQ(id));
+    let qid = questionId;
+    if (!qs.some((q) => q.id === qid)) qid = fresh || state.session.ids ? null : LS.get(K.activeQ(id));
     if (!qs.some((q) => q.id === qid)) {
-      const firstOpen = qs.find((q) => !(state.progress[q.id] && state.progress[q.id].passed));
-      qid = (firstOpen || qs[0] || {}).id || null;
+      const firstOpen = fresh ? null : qs.find((q) => !isAnswered(q, null));
+      qid = (firstOpen || qs[0]).id;
     }
+
+    D.playerPackTitle.textContent = cached.pack.title || 'Paket';
+    D.playerPackTitle.title = cached.pack.title || '';
     state.qid = null;
-    renderQuestionList();
-    if (qid) selectQuestion(qid, { scroll: true });
-    else showEmptyProblem('Bu pakette soru yok.');
+    showView('player');
+    applyExamUI({ rerender: false });
+    selectQuestion(qid, { scroll: true });
+    updateGlobalProgress();
+    return true;
   }
 
-  async function deleteCurrentPack() {
-    const meta = packMeta(state.packId);
+  async function deletePack(id) {
+    const meta = packMeta(id);
     if (!meta || meta.builtin) return;
     const ok = await confirmDialog({
       title: 'Paket silinsin mi?',
-      text: `"${meta.title}" paketi kalıcı olarak silinecek. Bu işlem geri alınamaz.`,
+      text: `"${meta.title}" paketi ve bu paketteki ilerlemen kalıcı olarak silinecek. Bu işlem geri alınamaz.`,
       okText: 'Sil',
       danger: true,
     });
     if (!ok) return;
-    const id = meta.id;
     const r = await api(`/api/packs/${encodeURIComponent(id)}`, { method: 'DELETE' });
     if (!r.ok) {
       toast('error', 'Paket silinemedi', r.error);
@@ -946,49 +991,38 @@
     clearLocalCode(id);
     delete state.packCache[id];
     LS.del(K.activeQ(id));
+    if (state.packId === id) { state.packId = null; state.pack = null; state.progress = {}; state.qid = null; }
     toast('success', 'Paket silindi', meta.title);
-    state.packId = null;
     await loadPacks();
-    const next = state.packs[0];
-    if (next) await selectPack(next.id);
-    else showEmptyProblem('Henüz paket yok. "Notundan Test Üret" ile bir tane oluştur.');
   }
 
   function clearLocalCode(packId) {
     const prefix = K.codePrefix(packId);
     for (const k of LS.keys()) if (k.startsWith(prefix)) LS.del(k);
     for (const k of Object.keys(state.lastResults)) if (k.startsWith(packId + '/')) delete state.lastResults[k];
-  }
-
-  async function resetPackProgress() {
-    if (!state.pack || state.exam) return;
-    const ok = await confirmDialog({
-      title: 'Paket ilerlemesi sıfırlansın mı?',
-      text: `"${state.pack.title}" paketindeki tüm kayıtlı kodların, çözüldü işaretlerin ve deneme sayıların silinecek.`,
-      okText: 'Sıfırla',
-      danger: true,
-    });
-    if (!ok) return;
-    const packId = state.packId;
-    cancelPendingSave();
-    const r = await api('/api/progress/reset', { method: 'POST', body: { pack_id: packId } });
-    if (!r.ok) {
-      toast('error', 'Sıfırlanamadı', r.error);
-      return;
-    }
-    clearLocalCode(packId);
-    const keepQ = state.qid;
-    await selectPack(packId, { questionId: keepQ, force: true });
-    await refreshPacks();
-    toast('success', 'İlerleme sıfırlandı', state.pack ? state.pack.title : '');
+    for (const k of Object.keys(state.mcqUI)) if (k.startsWith(packId + '/')) delete state.mcqUI[k];
   }
 
   /* ------------------------------------------------------------------ *
-   * Questions / sidebar
+   * Questions
    * ------------------------------------------------------------------ */
-  function questions() { return (state.pack && Array.isArray(state.pack.questions)) ? state.pack.questions : []; }
+  function allQuestions() { return (state.pack && Array.isArray(state.pack.questions)) ? state.pack.questions : []; }
+
+  /** Questions of the current session (a retry session shows only the missed ones). */
+  function questions() {
+    const all = allQuestions();
+    const s = state.session;
+    if (s && s.packId === state.packId && Array.isArray(s.ids)) {
+      const set = new Set(s.ids);
+      const sub = all.filter((q) => set.has(q.id));
+      if (sub.length) return sub;
+    }
+    return all;
+  }
   function currentQuestion() { return questions().find((q) => q.id === state.qid) || null; }
   function questionIndex(qid) { return questions().findIndex((q) => q.id === qid); }
+  function qType(q) { return q && q.type === 'mcq' ? 'mcq' : 'code'; }
+  function examActive() { return !!(state.exam && state.exam.packId === state.packId); }
 
   function cleanTitle(t) {
     return String(t || '').replace(/^\s*Soru\s*\d+\s*[:.\-–—)]\s*/i, '').trim() || String(t || '');
@@ -1001,84 +1035,83 @@
     return 'none';
   }
 
+  /** Stepper status: pass | fail | answered | none */
+  function stepStatus(q) {
+    const exam = examActive() ? state.exam : null;
+    if (qType(q) === 'mcq') {
+      if (exam) return exam.answers[q.id] != null ? 'answered' : 'none';
+      const s = mcqState(q);
+      if (s.checked && s.result) return s.result.correct ? 'pass' : 'fail';
+      return 'none';
+    }
+    if (exam && exam.solved[q.id]) return 'pass';
+    return qStatus(q.id);
+  }
+
+  /** Has the learner given an answer (exam: during this exam)? */
+  function isAnswered(q, exam) {
+    if (qType(q) === 'mcq') {
+      if (exam) return exam.answers[q.id] != null;
+      return mcqState(q).checked;
+    }
+    if (exam) return !!(exam.solved[q.id] || (exam.tried && exam.tried[q.id]));
+    const p = state.progress[q.id];
+    return !!(p && (p.passed || Number(p.attempts) > 0));
+  }
+
   function diffTag(d) {
     const v = String(d || '').toLowerCase();
     return h('span', { class: `tag ${DIFF_CLASS[v] || 'tag-muted'}` }, v || '—');
   }
 
-  function renderQuestionList() {
-    const list = D.questionList;
-    list.replaceChildren();
-    const qs = questions();
-    const solved = qs.filter((q) => qStatus(q.id) === 'pass').length;
-    D.sidebarCount.textContent = `${solved}/${qs.length}`;
-    $$('.chip[data-filter]').forEach((c) => {
-      const on = c.dataset.filter === state.filter;
-      c.classList.toggle('active', on);
-      c.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    let shown = 0;
-    qs.forEach((q, idx) => {
-      const st = qStatus(q.id);
-      if (state.filter === 'solved' && st !== 'pass') return;
-      if (state.filter === 'unsolved' && st === 'pass') return;
-      shown++;
-      const examSolved = state.exam && state.exam.packId === state.packId && state.exam.solved[q.id];
-      const num = h('span', { class: 'q-num' }, st === 'pass' || examSolved ? icon('check') : String(idx + 1));
-      const meta = h('div', { class: 'q-meta' },
-        diffTag(q.difficulty),
-        h('span', { class: 'tag tag-points' }, `${Number(q.points) || 0}p`),
-        q.topic ? h('span', { class: 'q-topic' }, q.topic) : null);
-      const li = h('li', {
-        class: 'q-item' + (q.id === state.qid ? ' active' : ''),
-        dataset: { status: examSolved ? 'pass' : st, qid: q.id },
-        tabindex: '0',
-        role: 'button',
-        title: `${idx + 1}. ${cleanTitle(q.title)}`,
-      }, num, h('div', { class: 'q-body' }, h('div', { class: 'q-title' }, cleanTitle(q.title)), meta));
-      li.addEventListener('click', () => selectQuestion(q.id));
-      li.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectQuestion(q.id); }
-      });
-      list.append(li);
-    });
-    if (!shown) {
-      list.append(h('li', { class: 'q-empty' },
-        qs.length ? (state.filter === 'solved' ? 'Henüz çözülen soru yok.' : 'Bu paketteki her soruyu çözdün.') : 'Soru yok.'));
-    }
-    updateNavButtons();
+  function fileNameFor(q) {
+    const m = String(q.starter_code || q.solution_code || '').match(/^\s*def\s+([\p{L}_][\p{L}\p{N}_]*)/mu);
+    return m ? `${m[1]}.py` : 'main.py';
   }
 
-  function updateNavButtons() {
+  function renderStepper() {
+    const qs = questions();
+    D.stepper.replaceChildren(...qs.map((q, i) => {
+      const st = stepStatus(q);
+      const active = q.id === state.qid;
+      const label = { pass: 'doğru', fail: 'yanlış', answered: 'cevaplandı', none: 'boş' }[st];
+      const b = h('button', {
+        type: 'button',
+        class: `step${st !== 'none' ? ' ' + st : ''}${qType(q) === 'mcq' ? ' is-mcq' : ''}${active ? ' active' : ''}`,
+        title: `${i + 1}. ${cleanTitle(q.title)} · ${qType(q) === 'mcq' ? 'çoktan seçmeli' : 'kod'} · ${label}`,
+        'aria-label': `Soru ${i + 1} (${label})`,
+        'aria-current': active ? 'step' : null,
+        dataset: { qid: q.id },
+      }, String(i + 1));
+      b.addEventListener('click', () => selectQuestion(q.id));
+      return b;
+    }));
+    const act = D.stepper.querySelector('.step.active');
+    if (act) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  function updatePlayerNav() {
+    const qs = questions();
+    const n = qs.length;
     const i = questionIndex(state.qid);
-    const n = questions().length;
-    D.prevBtn.disabled = i <= 0;
-    D.nextBtn.disabled = i < 0 || i >= n - 1;
+    const label = `Soru ${i + 1} / ${n}`;
+    D.playerQBadge.textContent = label;
+    D.qCounter.textContent = label;
+    D.prevQBtn.disabled = i <= 0;
+    const last = i >= n - 1;
+    D.nextQBtn.disabled = i < 0;
+    D.nextQBtn.replaceChildren(last ? (examActive() ? 'Sınavı Bitir & Sonuçları Gör' : 'Testi Bitir & Sonuçları Gör') : 'Sonraki Soru', icon('right'));
+    D.nextQBtn.classList.toggle('is-finish', last);
   }
 
   function gotoRelative(delta) {
     const qs = questions();
     const i = questionIndex(state.qid);
     const j = i + delta;
-    if (i < 0 || j < 0 || j >= qs.length) return;
+    if (i < 0) return;
+    if (j >= qs.length && delta > 0) { finishTest(); return; }
+    if (j < 0 || j >= qs.length) return;
     selectQuestion(qs[j].id, { scroll: true });
-  }
-
-  function showEmptyProblem(msg) {
-    D.problemContent.hidden = true;
-    D.problemEmpty.hidden = false;
-    const p = D.problemEmpty.querySelector('p');
-    if (p) p.textContent = msg;
-    D.codeInput.disabled = true;
-    setEditorValue('');
-    D.fileBadgeText.textContent = 'main.py';
-    D.questionList.replaceChildren();
-    D.sidebarCount.textContent = '0';
-  }
-
-  function fileNameFor(q) {
-    const m = String(q.starter_code || q.solution_code || '').match(/^\s*def\s+([\p{L}_][\p{L}\p{N}_]*)/mu);
-    return m ? `${m[1]}.py` : 'main.py';
   }
 
   function selectQuestion(qid, { scroll = false } = {}) {
@@ -1088,18 +1121,24 @@
     state.qid = qid;
     LS.set(K.activeQ(state.packId), qid);
     state.coachToken++;
+    state.mcqCoachToken++;
 
-    renderProblem(q);
-    loadCodeFor(q);
-    restoreResult(q);
-
-    $$('.q-item', D.questionList).forEach((li) => li.classList.toggle('active', li.dataset.qid === qid));
-    if (scroll) {
-      const act = D.questionList.querySelector('.q-item.active');
-      if (act) act.scrollIntoView({ block: 'nearest' });
+    const isMcq = qType(q) === 'mcq';
+    D.mcqStage.hidden = !isMcq;
+    D.codeStage.hidden = isMcq;
+    if (isMcq) {
+      cancelPendingSave();
+      renderMcq(q);
+      D.mcqStage.scrollTop = 0;
+    } else {
+      renderProblem(q);
+      loadCodeFor(q);
+      restoreResult(q);
+      applyLayout();
     }
-    updateNavButtons();
-    if (isMobile()) setSidebarOpen(false);
+    renderStepper();
+    updatePlayerNav();
+    if (scroll && isMcq) D.mcqStage.scrollTop = 0;
   }
 
   function renderProblem(q) {
@@ -1110,6 +1149,7 @@
     const idx = questionIndex(q.id);
     const badges = [
       h('span', { class: 'tag' }, `Soru ${idx + 1}/${questions().length}`),
+      h('span', { class: 'tag tag-amber' }, icon('code'), 'Kod'),
       diffTag(q.difficulty),
       h('span', { class: 'tag tag-points' }, `${Number(q.points) || 0} puan`),
     ];
@@ -1154,7 +1194,7 @@
   }
 
   function applyExamLock() {
-    const locked = !!state.exam;
+    const locked = examActive();
     D.examLockNotice.hidden = !locked;
     D.studyAids.hidden = locked;
     D.coachBox.hidden = locked;
@@ -1162,6 +1202,305 @@
       D.hintAccordion.open = false;
       D.solutionAccordion.open = false;
     }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Multiple-choice questions
+   * ------------------------------------------------------------------ */
+  function mcqOptions(q) { return Array.isArray(q.options) ? q.options.slice(0, LETTERS.length) : []; }
+
+  function mcqState(q) {
+    const k = resultKey(state.packId, q.id);
+    let s = state.mcqUI[k];
+    if (s) return s;
+    s = { selected: null, checked: false, result: null };
+    const p = state.progress[q.id];
+    const sel = p && p.selected_index != null && p.selected_index !== '' ? Number(p.selected_index) : NaN;
+    if (p && Number.isInteger(sel) && sel >= 0) {
+      s.selected = sel;
+      if (Number(p.attempts) > 0) {
+        const ci = Number.isInteger(q.correct_index) ? q.correct_index : null;
+        s.checked = true;
+        s.result = {
+          correct: ci != null ? sel === ci : !!p.passed,
+          correct_index: ci,
+          explanation: q.explanation || '',
+        };
+      }
+    }
+    state.mcqUI[k] = s;
+    return s;
+  }
+
+  function resetMcqState(packId, ids) {
+    for (const id of ids) state.mcqUI[resultKey(packId, id)] = { selected: null, checked: false, result: null };
+  }
+
+  function renderMcqBadges(q) {
+    const idx = questionIndex(q.id);
+    const badges = [
+      h('span', { class: 'tag' }, `Soru ${idx + 1}/${questions().length}`),
+      h('span', { class: 'tag tag-violet' }, icon('list'), 'Çoktan Seçmeli'),
+      diffTag(q.difficulty),
+      h('span', { class: 'tag tag-points' }, `${Number(q.points) || 0} puan`),
+    ];
+    if (q.topic) badges.push(h('span', { class: 'tag tag-muted' }, q.topic));
+    if (!examActive()) {
+      const s = mcqState(q);
+      if (s.checked && s.result) {
+        badges.push(s.result.correct
+          ? h('span', { class: 'tag tag-green' }, icon('check'), 'Doğru')
+          : h('span', { class: 'tag tag-red' }, icon('x'), 'Yanlış'));
+      }
+    }
+    D.mcqBadges.replaceChildren(...badges);
+  }
+
+  function renderMcq(q) {
+    const exam = examActive();
+    renderMcqBadges(q);
+    D.mcqTitle.textContent = cleanTitle(q.title);
+    renderMarkdown(D.mcqPrompt, q.prompt || '');
+    const snip = String(q.code_snippet || '').replace(/\s+$/, '');
+    D.mcqSnippetWrap.hidden = !snip;
+    D.mcqSnippet.innerHTML = snip ? highlightPython(snip) : '';
+    renderMcqOptions(q);
+    D.mcqHint.open = false;
+    D.mcqHint.hidden = exam || !String(q.hint || '').trim();
+    renderMarkdown(D.mcqHintBody, q.hint || '');
+    D.mcqExamNote.hidden = !exam;
+    D.mcqCoachBody.hidden = true;
+    D.mcqCoachBody.classList.remove('loading', 'error');
+    D.mcqCoachMeta.textContent = '';
+    updateMcqFeedback(q);
+  }
+
+  function renderMcqOptions(q) {
+    const s = examActive() ? { selected: state.exam.answers[q.id] ?? null, checked: false, result: null } : mcqState(q);
+    const reveal = s.checked && s.result;
+    const ci = reveal ? s.result.correct_index : null;
+    D.mcqOptions.replaceChildren(...mcqOptions(q).map((text, i) => {
+      let cls = 'mcq-option';
+      let mark = null;
+      if (reveal) {
+        if (i === ci) { cls += ' correct'; mark = icon('check'); }
+        else if (i === s.selected) { cls += ' wrong'; mark = icon('x'); }
+        else cls += ' dimmed';
+      } else if (i === s.selected) {
+        cls += ' selected';
+      }
+      const body = h('span', { class: 'mcq-text' });
+      appendInline(body, String(text ?? ''));
+      const b = h('button', {
+        type: 'button',
+        class: cls,
+        role: 'radio',
+        'aria-checked': i === s.selected ? 'true' : 'false',
+        'aria-label': `${LETTERS[i]} şıkkı`,
+        disabled: !!reveal,
+        dataset: { index: String(i) },
+      }, h('span', { class: 'mcq-letter' }, LETTERS[i]), body, h('span', { class: 'mcq-mark' }, mark));
+      b.addEventListener('click', () => chooseMcq(i));
+      return b;
+    }));
+  }
+
+  function setPrimary(label, action, disabled = false, iconName = 'right') {
+    const b = D.mcqPrimaryBtn;
+    b.dataset.action = action;
+    b.disabled = disabled;
+    b.replaceChildren(label, iconName ? icon(iconName) : '');
+  }
+
+  function updateMcqFeedback(q) {
+    const last = questionIndex(q.id) >= questions().length - 1;
+    if (examActive()) {
+      const sel = state.exam.answers[q.id];
+      D.mcqBanner.hidden = sel == null;
+      if (sel != null) {
+        D.mcqBanner.className = 'mcq-banner info';
+        D.mcqBanner.replaceChildren(icon('check'), h('span', null, `Cevabın kaydedildi: ${LETTERS[sel]}. Değerlendirme "Sınavı Bitir" ile yapılır.`));
+      }
+      D.mcqExplain.hidden = true;
+      setPrimary(last ? 'Sınavı Bitir' : 'Sonraki Soru', last ? 'finish' : 'next', false, last ? 'flag' : 'right');
+      return;
+    }
+    const s = mcqState(q);
+    if (s.checked && s.result) {
+      const ok = s.result.correct;
+      const ci = s.result.correct_index;
+      D.mcqBanner.hidden = false;
+      D.mcqBanner.className = `mcq-banner ${ok ? 'ok' : 'bad'}`;
+      D.mcqBanner.replaceChildren(icon(ok ? 'check' : 'x'),
+        h('span', null, ok ? 'Doğru!' : `Yanlış — Doğru cevap: ${ci != null && LETTERS[ci] ? LETTERS[ci] : '?'}`));
+      D.mcqExplain.hidden = false;
+      renderMarkdown(D.mcqExplainBody, s.result.explanation || q.explanation || '_Bu soru için açıklama yok._');
+      setPrimary(last ? 'Sonuçları Gör' : 'Sonraki Soru', last ? 'finish' : 'next');
+    } else {
+      D.mcqBanner.hidden = true;
+      D.mcqExplain.hidden = true;
+      setPrimary('Cevabı Kontrol Et', 'check', s.selected == null, 'check');
+    }
+  }
+
+  function mcqPrimary() {
+    const a = D.mcqPrimaryBtn.dataset.action;
+    if (D.mcqPrimaryBtn.disabled) return;
+    if (a === 'check') checkMcq();
+    else if (a === 'next') gotoRelative(1);
+    else if (a === 'finish') finishTest();
+  }
+
+  function chooseMcq(i) {
+    const q = currentQuestion();
+    if (!q || qType(q) !== 'mcq' || i < 0 || i >= mcqOptions(q).length) return;
+    if (examActive()) {
+      state.exam.answers[q.id] = i;
+      LS.setJSON(K.exam, state.exam);
+      const cache = state.packCache[state.packId];
+      if (cache) cache.progress[q.id] = { ...(cache.progress[q.id] || {}), selected_index: i };
+      renderMcqOptions(q);
+      updateMcqFeedback(q);
+      renderStepper();
+      // Exam draft: stored server-side without grading.
+      api('/api/progress/save', { method: 'POST', body: { question_id: q.id, selected_index: i } });
+      return;
+    }
+    const s = mcqState(q);
+    if (s.checked || state.mcqBusy) return;
+    s.selected = i;
+    renderMcqOptions(q);
+    updateMcqFeedback(q);
+  }
+
+  function applyMcqResult(packId, q, sel, r) {
+    const ci = Number.isInteger(r.correct_index) ? r.correct_index : (Number.isInteger(q.correct_index) ? q.correct_index : null);
+    const correct = typeof r.correct === 'boolean' ? r.correct : (ci != null && sel === ci);
+    state.mcqUI[resultKey(packId, q.id)] = {
+      selected: sel,
+      checked: true,
+      result: { correct, correct_index: ci, explanation: r.explanation || q.explanation || '' },
+    };
+    const cache = state.packCache[packId];
+    if (cache) {
+      const prev = cache.progress[q.id] || {};
+      cache.progress[q.id] = {
+        ...prev,
+        selected_index: sel,
+        passed: !!prev.passed || correct,
+        attempts: Number(r.attempts) || (Number(prev.attempts) || 0) + 1,
+        solved_at: prev.solved_at || (correct ? new Date().toISOString() : null),
+      };
+    }
+    if (r.newly_solved) {
+      const meta = packMeta(packId);
+      if (meta) meta.solved_count = (Number(meta.solved_count) || 0) + 1;
+    }
+    return correct;
+  }
+
+  async function checkMcq() {
+    const q = currentQuestion();
+    if (!q || qType(q) !== 'mcq' || examActive() || state.mcqBusy) return;
+    const s = mcqState(q);
+    if (s.checked || s.selected == null) return;
+    const packId = state.packId;
+    const sel = s.selected;
+    state.mcqBusy = true;
+    setRunBusy(D.mcqPrimaryBtn, true);
+    const r = await api('/api/check-mcq', { method: 'POST', body: { pack_id: packId, question_id: q.id, selected_index: sel } });
+    state.mcqBusy = false;
+    setRunBusy(D.mcqPrimaryBtn, false);
+    if (!r.ok) {
+      toast('error', 'Cevap kontrol edilemedi', r.error || '');
+      if (packId === state.packId && q.id === state.qid) updateMcqFeedback(q);
+      return;
+    }
+    const correct = applyMcqResult(packId, q, sel, r);
+    if (packId === state.packId && q.id === state.qid) {
+      renderMcqBadges(q);
+      renderMcqOptions(q);
+      updateMcqFeedback(q);
+      D.mcqPrimaryBtn.focus({ preventScroll: true });
+    }
+    renderStepper();
+    if (correct && r.newly_solved) toast('celebrate', `+${Number(q.points) || 0}p · Doğru`, cleanTitle(q.title), { timeout: 2600 });
+    if (r.newly_solved) { updateGlobalProgress(); renderPackGrid(); }
+  }
+
+  async function askMcqCoach() {
+    const q = currentQuestion();
+    if (!q || qType(q) !== 'mcq' || state.mcqCoachBusy) return;
+    if (examActive()) {
+      toast('warn', 'AI Koç kapalı', 'Sınav Modu açıkken AI Koç kullanılamaz.');
+      return;
+    }
+    const base = aiOptions(state.provider, state.model);
+    if (!base) {
+      toast('warn', 'Özel CLI komutu boş', 'AI Bağlantıları penceresinden komutu gir.');
+      openProviders();
+      return;
+    }
+    const s = mcqState(q);
+    const body = { ...base, pack_id: state.packId, question_id: q.id, mode: 'explain_mcq' };
+    if (s.selected != null) body.selected_index = s.selected;
+
+    const token = ++state.mcqCoachToken;
+    state.mcqCoachBusy = true;
+    setRunBusy(D.mcqCoachBtn, true);
+    D.mcqCoachBody.hidden = false;
+    D.mcqCoachBody.classList.add('loading');
+    D.mcqCoachBody.classList.remove('error');
+    D.mcqCoachBody.replaceChildren(h('p', { class: 'muted' }, 'AI Koç şıkları inceliyor…'));
+    const started = Date.now();
+    const tick = () => { D.mcqCoachMeta.textContent = `${providerLabel(state.provider)} · ${Math.floor((Date.now() - started) / 1000)} sn`; };
+    tick();
+    const timer = setInterval(tick, 1000);
+
+    const r = await api('/api/ai-coach', { method: 'POST', body });
+    clearInterval(timer);
+    state.mcqCoachBusy = false;
+    setRunBusy(D.mcqCoachBtn, false);
+    if (token !== state.mcqCoachToken) return;
+    D.mcqCoachBody.classList.remove('loading');
+    if (!r.ok) {
+      D.mcqCoachBody.classList.add('error');
+      D.mcqCoachMeta.textContent = `${providerLabel(r.provider_used || state.provider)} · hata`;
+      D.mcqCoachBody.replaceChildren(h('div', { class: 'callout callout-error' }, r.error || 'AI Koç yanıt veremedi.'));
+      return;
+    }
+    D.mcqCoachMeta.textContent = [providerLabel(r.provider_used), COACH_MODE_LABELS.explain_mcq, fmtMs(r.elapsed_ms)].filter(Boolean).join(' · ');
+    renderMarkdown(D.mcqCoachBody, r.response || '_Boş yanıt geldi._');
+  }
+
+  function onMcqKeydown(e) {
+    if (state.view !== 'player' || state.modalStack.length || drawerOpen()) return false;
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
+    const q = currentQuestion();
+    if (!q || qType(q) !== 'mcq') return false;
+    const t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return false;
+    const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    let idx = -1;
+    if (key >= '1' && key <= String(LETTERS.length)) idx = Number(key) - 1;
+    else {
+      const li = LETTERS.findIndex((l) => l.toLowerCase() === key);
+      if (li >= 0) idx = li;
+    }
+    if (idx >= 0) {
+      e.preventDefault();
+      chooseMcq(idx);
+      return true;
+    }
+    if (key === 'Enter') {
+      // Let other focused buttons/links/summaries do their own thing.
+      const focusedCtl = t && t.closest && t.closest('button, a, summary');
+      if (focusedCtl && !focusedCtl.classList.contains('mcq-option')) return false;
+      e.preventDefault();
+      mcqPrimary();
+      return true;
+    }
+    return false;
   }
 
   /* ------------------------------------------------------------------ *
@@ -1612,15 +1951,9 @@
       if (hasNext) {
         btn = h('button', { class: 'btn btn-primary btn-sm', type: 'button' }, 'Sonraki Soru', icon('right'));
         btn.addEventListener('click', () => gotoRelative(1));
-      } else if (state.exam) {
-        btn = h('button', { class: 'btn btn-primary btn-sm', type: 'button' }, icon('flag'), 'Sınavı Bitir');
-        btn.addEventListener('click', () => finishExam());
       } else {
-        const unsolved = qs.find((q) => qStatus(q.id) !== 'pass');
-        if (unsolved) {
-          btn = h('button', { class: 'btn btn-primary btn-sm', type: 'button' }, 'Çözülmemiş Soruya Git', icon('right'));
-          btn.addEventListener('click', () => selectQuestion(unsolved.id, { scroll: true }));
-        }
+        btn = h('button', { class: 'btn btn-primary btn-sm', type: 'button' }, icon('flag'), examActive() ? 'Sınavı Bitir & Sonuçları Gör' : 'Testi Bitir & Sonuçları Gör');
+        btn.addEventListener('click', () => finishTest());
       }
       out.push(h('div', { class: 'next-cta' }, p, btn || null));
     }
@@ -1656,7 +1989,7 @@
 
   async function runTests() {
     const q = currentQuestion();
-    if (!q || state.running) return;
+    if (!q || qType(q) !== 'code' || state.running) return;
     state.running = true;
     setRunBusy(D.runTestsBtn, true);
     switchTab('tests');
@@ -1704,6 +2037,11 @@
     if (state.savePending && state.savePending.qid === qid && state.savePending.code === code) cancelPendingSave();
     if (packId === state.packId && qid === state.qid && !state.savePending) setSaveStatus('saved');
 
+    if (state.exam && state.exam.packId === packId) {
+      state.exam.tried = state.exam.tried || {};
+      state.exam.tried[qid] = true;
+      LS.setJSON(K.exam, state.exam);
+    }
     let examNew = false;
     if (full && state.exam && state.exam.packId === packId && !state.exam.solved[qid]) {
       state.exam.solved[qid] = { at: Date.now(), points: Number(q.points) || 0 };
@@ -1717,7 +2055,7 @@
       renderTestResult(r);
       renderProblem(q);
     }
-    renderQuestionList();
+    if (packId === state.packId) { renderStepper(); updatePlayerNav(); }
 
     if (full) {
       D.editorPanel.classList.add('celebrate');
@@ -1734,9 +2072,8 @@
     if (r.newly_solved) {
       const meta = packMeta(packId);
       if (meta) meta.solved_count = (Number(meta.solved_count) || 0) + 1;
-      renderPackSelect();
       updateGlobalProgress();
-      refreshPacks();
+      loadPacks();
     }
   }
 
@@ -1819,6 +2156,7 @@
       ? `Bağlı: ${ready.map((p) => p.name || p.id).join(', ')}`
       : (state.providers.length ? 'Hazır AI CLI yok. Kurulum ve giriş için tıkla.' : 'AI CLI durumu bilinmiyor.');
     D.coachProvider.textContent = providerLabel(state.provider);
+    renderGenProviderPills();
   }
 
   function setDefaultProvider(id) {
@@ -1828,7 +2166,6 @@
     updateProvidersPill();
     renderDefaultProviderGroup();
     renderProvidersList();
-    if (D.genProvider && !state.genBusy) { D.genProvider.value = id; updateGenCustomHint(); }
   }
 
   function renderDefaultProviderGroup() {
@@ -1850,6 +2187,8 @@
     copy.addEventListener('click', () => copyText(value));
     return [h('dt', null, label), h('dd', { title: value }, value), copy];
   }
+
+  const providerTests = {};
 
   function renderProvidersList() {
     const list = D.providersList;
@@ -1892,15 +2231,43 @@
         b.addEventListener('click', () => openLogin(p, b));
         actions.append(b);
       }
+      if (p.installed) {
+        const tb = h('button', { class: 'btn btn-sm btn-ghost', type: 'button' }, icon('flask'), 'Test Et');
+        tb.addEventListener('click', () => testProviderConnection(p, tb));
+        actions.append(tb);
+      }
       if (p.id !== state.provider) {
         const b = h('button', { class: 'btn btn-sm btn-ghost', type: 'button' }, 'Varsayılan Yap');
         b.addEventListener('click', () => setDefaultProvider(p.id));
         actions.append(b);
       }
       if (actions.childNodes.length) card.append(actions);
+      const testRes = providerTests[p.id];
+      if (testRes) {
+        card.append(h('div', { class: `provider-test-msg ${testRes.ok ? 'ok' : 'err'}` }, testRes.text));
+      }
       nodes.push(card);
     }
     list.replaceChildren(...nodes);
+  }
+
+  async function testProviderConnection(p, btn) {
+    setRunBusy(btn, true);
+    providerTests[p.id] = { ok: true, text: 'Bağlantı test ediliyor…' };
+    renderProvidersList();
+    const sig = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(30000) : undefined;
+    const r = await api('/api/providers/test', {
+      method: 'POST',
+      body: { provider_id: p.id, model: state.model || undefined },
+      signal: sig,
+    });
+    if (r.ok) {
+      const sec = ((r.elapsed_ms || 0) / 1000).toFixed(1);
+      providerTests[p.id] = { ok: true, text: `✓ Çalışıyor (${sec} sn)` };
+    } else {
+      providerTests[p.id] = { ok: false, text: r.error || 'Bağlantı testi başarısız.' };
+    }
+    renderProvidersList();
   }
 
   async function openLogin(p, btn) {
@@ -1991,32 +2358,73 @@
   }
 
   /* ------------------------------------------------------------------ *
-   * Generate pack
+   * Studio · generate a test pack from notes
    * ------------------------------------------------------------------ */
+  function renderGenProviderPills() {
+    const g = D.genProviderPills;
+    if (!g) return;
+    g.replaceChildren(...PROVIDER_IDS.map((id) => {
+      const p = state.providers.find((x) => x.id === id);
+      const on = id === state.provider;
+      const b = h('button', {
+        type: 'button',
+        class: 'provider-pill',
+        role: 'radio',
+        'aria-checked': on ? 'true' : 'false',
+        disabled: state.genBusy,
+        title: p && p.note ? p.note : (id === 'auto' ? 'Hazır olan ilk CLI kullanılır' : PROVIDER_LABELS[id]),
+      });
+      if (CLI_IDS.includes(id)) b.append(h('span', { class: `status-dot ${providerStatus(p)}` }));
+      else if (id === 'auto') b.append(h('span', { class: `status-dot ${cliProviders().some((x) => x.installed && x.authenticated) ? 'ok' : 'off'}` }));
+      else b.append(h('span', { class: `status-dot ${state.customCommand.trim() ? 'ok' : 'off'}` }));
+      b.append(PROVIDER_LABELS[id]);
+      b.addEventListener('click', () => { if (!state.genBusy) setDefaultProvider(id); });
+      return b;
+    }));
+    D.genCustomHint.hidden = !(state.provider === 'custom' && !state.customCommand.trim());
+    D.genModel.placeholder = state.model ? `varsayılan: ${state.model}` : 'boş: varsayılan model';
+  }
+
+  function setGenMode(m) {
+    if (!GEN_MODES.includes(m)) return;
+    state.genMode = m;
+    LS.set(K.genMode, m);
+    $$('.mode-card[data-mode]', D.modeCards).forEach((c) => c.setAttribute('aria-checked', c.dataset.mode === m ? 'true' : 'false'));
+  }
+
+  function setGenCount(n) {
+    const v = Number(n);
+    if (!GEN_COUNTS.includes(v)) return;
+    state.genCount = v;
+    LS.set(K.genCount, String(v));
+    $$('.chip[data-count]', D.countChips).forEach((c) => c.setAttribute('aria-checked', Number(c.dataset.count) === v ? 'true' : 'false'));
+  }
+
+  function setGenDiff(d) {
+    if (!GEN_DIFFS.includes(d)) return;
+    state.genDiff = d;
+    LS.set(K.genDiff, d);
+    $$('.chip[data-diff]', D.diffChips).forEach((c) => c.setAttribute('aria-checked', c.dataset.diff === d ? 'true' : 'false'));
+  }
+
   function updateSourceMeta() {
     const n = D.sourceText.value.length;
     D.sourceMeta.textContent = `${fmtNum(n)} karakter${state.genSourceFilename ? ` · ${state.genSourceFilename}` : ''}`;
+    D.sourceClearBtn.hidden = n === 0 && !state.genSourceFilename;
   }
 
-  function updateGenCustomHint() {
-    D.genCustomHint.hidden = D.genProvider.value !== 'custom';
+  function clearSource() {
+    if (state.genBusy) return;
+    D.sourceText.value = '';
+    state.genSourceFilename = '';
+    updateSourceMeta();
+    showGenError('');
+    D.sourceText.focus();
   }
 
   function showGenError(msg) {
     D.genError.hidden = !msg;
     D.genError.textContent = msg || '';
-  }
-
-  function openGenerate() {
-    if (!state.genBusy) {
-      D.genProvider.value = state.provider;
-      if (!D.genModel.value) D.genModel.value = state.model;
-      updateGenCustomHint();
-      showGenError('');
-    }
-    updateSourceMeta();
-    openModal('generateModal');
-    if (!state.presetsLoaded) loadPresets();
   }
 
   async function loadPresets() {
@@ -2097,19 +2505,19 @@
 
   function setGenBusy(busy) {
     state.genBusy = busy;
-    const modal = D.generateModal.querySelector('.modal');
-    modal.classList.toggle('is-busy', busy);
     D.genLoading.hidden = !busy;
     D.genSubmitBtn.disabled = busy;
-    D.genCancelBtn.textContent = busy ? 'İptal' : 'Vazgeç';
-    D.generateBtn.classList.toggle('is-busy', false);
-    $$('input, select, textarea', D.generateForm).forEach((el) => { el.disabled = busy; });
+    D.generateForm.classList.toggle('is-busy', busy);
+    $$('input, textarea, button', D.generateForm).forEach((el) => { el.disabled = busy; });
+    D.dropZone.setAttribute('aria-disabled', busy ? 'true' : 'false');
     clearInterval(state.genTimer);
     if (busy) {
       const started = Date.now();
       const tick = () => { D.genElapsed.textContent = fmtClock((Date.now() - started) / 1000).replace(/^0(\d:)/, '$1'); };
       tick();
       state.genTimer = setInterval(tick, 1000);
+    } else {
+      renderGenProviderPills();
     }
   }
 
@@ -2122,8 +2530,7 @@
       D.sourceText.focus();
       return;
     }
-    const providerId = D.genProvider.value;
-    const base = aiOptions(providerId, D.genModel.value);
+    const base = aiOptions(state.provider, D.genModel.value.trim() || state.model);
     if (!base) {
       showGenError('Özel CLI seçili ama komut boş. AI Bağlantıları penceresinden komutu gir.');
       return;
@@ -2131,8 +2538,9 @@
     const body = {
       ...base,
       source_text: text,
-      num_questions: parseInt(D.genCount.value, 10) || 5,
-      difficulty: D.genDifficulty.value || 'karışık',
+      question_mode: state.genMode,
+      num_questions: state.genCount,
+      difficulty: state.genDiff,
     };
     if (state.genSourceFilename) body.source_filename = state.genSourceFilename;
     const title = D.genTitle.value.trim();
@@ -2141,6 +2549,9 @@
     if (focus) body.focus_topics = focus;
 
     showGenError('');
+    D.genLoadingText.textContent = state.genMode === 'mcq'
+      ? 'AI çoktan seçmeli soruları yazıyor. Bu işlem bir iki dakika sürebilir.'
+      : 'AI soruları yazıyor; kod sorularının testleri sunucuda doğrulanıyor. Bu işlem birkaç dakika sürebilir.';
     setGenBusy(true);
     const ctrl = new AbortController();
     state.genAbort = ctrl;
@@ -2156,11 +2567,11 @@
       showGenError(r.error || 'Paket üretilemedi.');
       return;
     }
-    closeModal('generateModal', { force: true });
-    const verified = Number(r.verified_count) || 0;
-    const generated = Number(r.generated_count) || verified;
-    toast('success', `Paket hazır: ${r.pack.title || 'Yeni paket'}`,
-      `${verified}/${generated} soru testlerle doğrulandı · ${providerLabel(r.provider_used)}${r.elapsed_ms ? ` · ${fmtMs(r.elapsed_ms)}` : ''}`,
+    const qn = Array.isArray(r.pack.questions) ? r.pack.questions.length : (Number(r.verified_count) || 0);
+    const rejected = Array.isArray(r.rejected) ? r.rejected.length : (Number(r.rejected) || 0);
+    toast('success', `Test hazır: ${r.pack.title || 'Yeni paket'}`,
+      [`${qn} soru`, providerLabel(r.provider_used), r.elapsed_ms ? fmtMs(r.elapsed_ms) : '', rejected ? `${rejected} soru elendi` : '']
+        .filter(Boolean).join(' · '),
       { timeout: 7000 });
     D.sourceText.value = '';
     D.genTitle.value = '';
@@ -2169,67 +2580,92 @@
     updateSourceMeta();
     state.packCache[r.pack.id] = { pack: r.pack, progress: {} };
     await loadPacks();
-    if (state.exam) {
-      toast('info', 'Sınav sürüyor', 'Yeni paket, sınav bittikten sonra seçilebilir.');
-    } else {
-      await selectPack(r.pack.id, { force: true });
-    }
+    if (state.view === 'studio') await openPack(r.pack.id, { fresh: true });
   }
 
   /* ------------------------------------------------------------------ *
    * Exam mode
    * ------------------------------------------------------------------ */
-  function examPackQuestions() {
-    if (!state.exam) return [];
-    const c = state.packCache[state.exam.packId];
-    return c && Array.isArray(c.pack.questions) ? c.pack.questions : [];
+  function examMinutes() {
+    const meta = packMeta(state.packId) || {};
+    return Number((state.pack && state.pack.exam_minutes) || meta.exam_minutes) || 40;
   }
 
-  async function toggleExam() {
-    if (state.exam) { finishExam(); return; }
-    if (!state.pack) return;
-    const meta = packMeta(state.packId) || {};
-    const mins = Number(state.pack.exam_minutes || meta.exam_minutes) || 40;
-    const qs = questions();
+  async function startExam({ confirm = true } = {}) {
+    if (!state.pack || state.exam) return false;
+    const mins = examMinutes();
+    const qs = allQuestions();
     const pts = qs.reduce((a, q) => a + (Number(q.points) || 0), 0);
-    const ok = await confirmDialog({
-      title: 'Sınav Modu başlasın mı?',
-      text: `"${state.pack.title}" için ${mins} dakikalık süre başlayacak (${qs.length} soru, ${pts} puan). İpucu, referans çözüm ve AI Koç kapanır. Puanın yalnız sınav süresince tüm testlerini geçtiğin sorulardan hesaplanır.`,
-      okText: 'Sınavı Başlat',
-    });
-    if (!ok) return;
+    if (confirm) {
+      const ok = await confirmDialog({
+        title: 'Sınav Modu başlasın mı?',
+        text: `"${state.pack.title}" için ${mins} dakikalık süre başlayacak (${qs.length} soru, ${pts} puan). İpucu, referans çözüm ve AI Koç kapanır; çoktan seçmeli cevaplar sınav bitince değerlendirilir.`,
+        okText: 'Sınavı Başlat',
+      });
+      if (!ok) return false;
+    }
     await flushSave();
+    state.session = { packId: state.packId, ids: null, startedAt: Date.now() };
     state.exam = {
       packId: state.packId,
       packTitle: state.pack.title || '',
       startedAt: Date.now(),
       durationMs: mins * 60 * 1000,
       solved: {},
+      tried: {},
+      answers: {},
     };
     LS.setJSON(K.exam, state.exam);
-    applyExamUI();
+    state.qid = null;
+    applyExamUI({ rerender: false });
     startExamTimer();
-    const first = qs[0];
-    if (first) selectQuestion(first.id, { scroll: true });
+    if (qs[0]) selectQuestion(qs[0].id, { scroll: true });
     toast('info', 'Sınav başladı', `${mins} dakikan var. Başarılar.`);
+    return true;
   }
 
-  function applyExamUI() {
-    const on = !!state.exam;
+  async function startPackExam(packId) {
+    if (state.exam) {
+      toast('warn', 'Sınav sürüyor', 'Önce mevcut sınavı bitir.');
+      return;
+    }
+    const meta = packMeta(packId) || {};
+    const mins = Number(meta.exam_minutes) || 40;
+    const ok = await confirmDialog({
+      title: 'Sınav Modu başlasın mı?',
+      text: `"${meta.title || 'Paket'}" için ${mins} dakikalık süre başlayacak (${Number(meta.question_count) || 0} soru, ${Number(meta.total_points) || 0} puan). İpucu, referans çözüm ve AI Koç kapanır; çoktan seçmeli cevaplar sınav bitince değerlendirilir.`,
+      okText: 'Sınavı Başlat',
+    });
+    if (!ok) return;
+    const opened = await openPack(packId, { fresh: true });
+    if (opened) await startExam({ confirm: false });
+  }
+
+  function toggleExam() {
+    if (examActive()) finishTest();
+    else startExam();
+  }
+
+  function applyExamUI({ rerender = true } = {}) {
+    const on = examActive();
     D.examToggle.setAttribute('aria-checked', on ? 'true' : 'false');
     D.examTimer.hidden = !on;
-    D.examFinishBtn.hidden = !on;
     document.body.classList.toggle('exam-on', on);
-    updatePackControls();
-    applyExamLock();
-    renderQuestionList();
+    const label = D.finishTestBtn.querySelector('span');
+    if (label) label.textContent = on ? 'Sınavı Bitir' : 'Testi Bitir';
+    if (!on) D.examTimer.classList.remove('warn', 'critical');
+    if (!rerender || state.view !== 'player') return;
     const q = currentQuestion();
     if (q) {
-      // refresh badges without touching the editor
-      const scroll = D.problemPane.scrollTop;
-      renderProblem(q);
-      D.problemPane.scrollTop = scroll;
+      if (qType(q) === 'mcq') renderMcq(q);
+      else {
+        const scroll = D.problemPane.scrollTop;
+        renderProblem(q);
+        D.problemPane.scrollTop = scroll;
+      }
     }
+    renderStepper();
+    updatePlayerNav();
   }
 
   function startExamTimer() {
@@ -2242,11 +2678,20 @@
       D.examTimer.classList.toggle('critical', remain <= 60 * 1000);
       if (remain <= 0) {
         clearInterval(state.examTimer);
-        finishExam({ auto: true });
+        finishTest({ auto: true });
       }
     };
     tick();
     state.examTimer = setInterval(tick, 1000);
+  }
+
+  /** Cancel a running exam without grading (answers stay as drafts). */
+  function abandonExam() {
+    if (!state.exam) return;
+    clearInterval(state.examTimer);
+    state.exam = null;
+    LS.del(K.exam);
+    applyExamUI({ rerender: false });
   }
 
   function gradeFor(pct) {
@@ -2255,70 +2700,251 @@
     if (pct >= 70) return 'BB';
     if (pct >= 60) return 'CB';
     if (pct >= 50) return 'CC';
+    if (pct >= 40) return 'DC';
+    if (pct >= 30) return 'DD';
     return 'FF';
   }
 
-  async function finishExam({ auto = false } = {}) {
-    if (!state.exam) return;
-    if (!auto) {
-      const solvedN = Object.keys(state.exam.solved).length;
-      const ok = await confirmDialog({
-        title: 'Sınav bitirilsin mi?',
-        text: `Şu ana kadar ${solvedN} soruyu tüm testleriyle geçtin. Bitirince sonuç tablosu açılır ve kilitler kalkar.`,
-        okText: 'Sınavı Bitir',
-        danger: true,
-      });
-      if (!ok || !state.exam) return;
+  /* ------------------------------------------------------------------ *
+   * Finish test → results
+   * ------------------------------------------------------------------ */
+  function resultItem(q, exam) {
+    const pts = Number(q.points) || 0;
+    const base = { id: q.id, type: qType(q), title: cleanTitle(q.title), topic: q.topic || '', points: pts, q };
+    if (qType(q) === 'mcq') {
+      if (exam) {
+        const sel = exam.answers[q.id];
+        if (sel == null) return { ...base, status: 'blank', earned: 0, selected: null, correctIndex: q.correct_index };
+        const s = state.mcqUI[resultKey(exam.packId, q.id)];
+        const correct = s && s.checked && s.result ? s.result.correct : sel === q.correct_index;
+        const ci = s && s.result && s.result.correct_index != null ? s.result.correct_index : q.correct_index;
+        return { ...base, status: correct ? 'pass' : 'fail', earned: correct ? pts : 0, selected: sel, correctIndex: ci };
+      }
+      const s = mcqState(q);
+      if (!s.checked || !s.result) return { ...base, status: 'blank', earned: 0, selected: s.selected, correctIndex: q.correct_index };
+      return {
+        ...base,
+        status: s.result.correct ? 'pass' : 'fail',
+        earned: s.result.correct ? pts : 0,
+        selected: s.selected,
+        correctIndex: s.result.correct_index != null ? s.result.correct_index : q.correct_index,
+      };
     }
-    await flushSave();
-    const exam = state.exam;
-    if (!state.packCache[exam.packId]) {
-      const r = await api(`/api/packs/${encodeURIComponent(exam.packId)}`);
-      if (r.ok && r.pack) state.packCache[exam.packId] = { pack: r.pack, progress: r.progress || {} };
+    const p = state.progress[q.id] || {};
+    if (exam) {
+      if (exam.solved[q.id]) return { ...base, status: 'pass', earned: pts, passed: p.passed_count, total: p.total_count };
+      if (exam.tried && exam.tried[q.id]) return { ...base, status: 'fail', earned: 0, passed: p.passed_count, total: p.total_count };
+      return { ...base, status: 'blank', earned: 0 };
     }
-    const qs = examPackQuestions();
-    const elapsed = Math.min(Date.now() - exam.startedAt, exam.durationMs);
-    clearInterval(state.examTimer);
-    state.exam = null;
-    LS.del(K.exam);
-    D.examTimer.classList.remove('warn', 'critical');
-    applyExamUI();
-    renderExamSummary(exam, qs, elapsed, auto);
+    if (p.passed) return { ...base, status: 'pass', earned: pts, passed: p.passed_count, total: p.total_count };
+    if (Number(p.attempts) > 0) return { ...base, status: 'fail', earned: 0, passed: p.passed_count, total: p.total_count };
+    return { ...base, status: 'blank', earned: 0 };
   }
 
-  function renderExamSummary(exam, qs, elapsedMs, auto) {
-    const total = qs.reduce((a, q) => a + (Number(q.points) || 0), 0);
-    const earned = qs.reduce((a, q) => a + (exam.solved[q.id] ? (Number(q.points) || 0) : 0), 0);
-    const pct = total ? Math.round((earned / total) * 100) : 0;
-    const grade = gradeFor(pct);
-    D.examPackName.textContent = `${exam.packTitle || 'Paket'}${auto ? ' · süre doldu' : ''}`;
-    D.examGrade.textContent = grade;
-    D.examGrade.className = 'grade-badge ' + (pct >= 80 ? 'g-top' : pct >= 50 ? 'g-mid' : '');
-    D.examScore.textContent = `${earned} / ${total}`;
-    D.examPercent.textContent = `%${pct}`;
-    D.examElapsed.textContent = fmtClock(elapsedMs / 1000);
-    D.examScoreBar.style.width = '0%';
-    requestAnimationFrame(() => requestAnimationFrame(() => { D.examScoreBar.style.width = `${pct}%`; }));
-    D.examBreakdown.replaceChildren(...qs.map((q, i) => {
-      const ok = !!exam.solved[q.id];
-      const pts = Number(q.points) || 0;
-      const b = h('button', { type: 'button', class: ok ? 'pass' : 'fail', title: 'Bu soruya git' },
-        h('span', { class: 'bd-icon' }, icon(ok ? 'check' : 'x')),
-        h('span', { class: 'bd-title' }, `${i + 1}. ${cleanTitle(q.title)}`),
-        h('span', { class: 'bd-pts' }, `${ok ? pts : 0}/${pts}p`));
-      b.addEventListener('click', async () => {
-        closeModal('examModal');
-        if (state.packId !== exam.packId) await selectPack(exam.packId, { questionId: q.id });
-        else selectQuestion(q.id, { scroll: true });
+  async function finishTest({ auto = false } = {}) {
+    if (!state.pack || state.finishing) return;
+    const exam = examActive() ? state.exam : null;
+    const qs = exam ? allQuestions() : questions();
+    if (!auto) {
+      const answered = qs.filter((q) => isAnswered(q, exam)).length;
+      const blank = qs.length - answered;
+      const ok = await confirmDialog({
+        title: exam ? 'Sınav bitirilsin mi?' : 'Test bitirilsin mi?',
+        text: `${qs.length} sorudan ${answered} tanesini cevapladın${blank ? `, ${blank} soru boş` : ''}. ${exam ? 'Bitirince cevapların değerlendirilir ve kilitler kalkar.' : 'Sonuç ekranı açılacak; istediğin zaman geri dönebilirsin.'}`,
+        okText: exam ? 'Sınavı Bitir' : 'Sonuçları Gör',
+        danger: !!exam && blank > 0,
       });
+      if (!ok) return;
+      if (exam && state.exam !== exam) return;
+    }
+    state.finishing = true;
+    setRunBusy(D.finishTestBtn, true);
+    try {
+      await flushSave();
+      const packId = state.packId;
+      let elapsedMs = state.session && state.session.startedAt ? Date.now() - state.session.startedAt : 0;
+      if (exam) {
+        clearInterval(state.examTimer);
+        elapsedMs = Math.min(Date.now() - exam.startedAt, exam.durationMs);
+        // Grade every answered MCQ on the server (sequential: progress file is shared).
+        for (const q of qs) {
+          if (qType(q) !== 'mcq' || exam.answers[q.id] == null) continue;
+          const sel = Number(exam.answers[q.id]);
+          const r = await api('/api/check-mcq', { method: 'POST', body: { pack_id: packId, question_id: q.id, selected_index: sel } });
+          if (r.ok) applyMcqResult(packId, q, sel, r);
+          else {
+            applyMcqResult(packId, q, sel, { correct: Number.isInteger(q.correct_index) ? sel === q.correct_index : false, correct_index: q.correct_index, explanation: q.explanation });
+          }
+        }
+        state.exam = null;
+        LS.del(K.exam);
+      }
+      const items = qs.map((q) => resultItem(q, exam));
+      state.lastReport = {
+        packId,
+        title: (state.pack && state.pack.title) || 'Paket',
+        mode: exam ? 'exam' : (state.session && state.session.ids ? 'retry' : 'practice'),
+        items,
+        elapsedMs,
+        auto,
+        questionMode: packMode(state.pack),
+      };
+      applyExamUI({ rerender: false });
+      renderResults();
+      showView('results');
+      if (auto) toast('warn', 'Süre doldu', 'Sınav otomatik olarak bitirildi.');
+      loadPacks();
+    } finally {
+      state.finishing = false;
+      setRunBusy(D.finishTestBtn, false);
+    }
+  }
+
+  function renderResults() {
+    const rep = state.lastReport;
+    if (!rep) return;
+    const items = rep.items;
+    const total = items.reduce((a, it) => a + it.points, 0);
+    const earned = items.reduce((a, it) => a + it.earned, 0);
+    const nPass = items.filter((it) => it.status === 'pass').length;
+    const nFail = items.filter((it) => it.status === 'fail').length;
+    const nBlank = items.length - nPass - nFail;
+    const pct = total ? Math.round((earned / total) * 100) : 0;
+    const acc = items.length ? Math.round((nPass / items.length) * 100) : 0;
+    const grade = gradeFor(pct);
+
+    D.resGrade.textContent = grade;
+    D.resGrade.className = 'grade-badge ' + (pct >= 80 ? 'g-top' : pct >= 50 ? 'g-mid' : '');
+    const modeText = { exam: 'Sınav Modu', retry: 'Yanlışları Tekrar', practice: 'Alıştırma' }[rep.mode] || 'Alıştırma';
+    D.resModeTag.textContent = rep.auto ? `${modeText} · süre doldu` : modeText;
+    D.resModeTag.className = `tag ${rep.mode === 'exam' ? 'tag-red' : rep.mode === 'retry' ? 'tag-amber' : 'tag-violet'}`;
+    D.resPackName.textContent = rep.title;
+    D.resScore.textContent = `${fmtNum(earned)} / ${fmtNum(total)}`;
+    D.resCorrect.textContent = String(nPass);
+    D.resWrong.textContent = String(nFail);
+    D.resBlank.textContent = String(nBlank);
+    D.resElapsed.textContent = rep.elapsedMs > 0 ? fmtClock(rep.elapsedMs / 1000) : '—';
+    D.resAccuracyText.textContent = `%${acc}`;
+    D.resAccuracyBar.style.width = '0%';
+    requestAnimationFrame(() => requestAnimationFrame(() => { D.resAccuracyBar.style.width = `${acc}%`; }));
+
+    const missed = items.filter((it) => it.status !== 'pass');
+    D.resRetryWrongBtn.disabled = !missed.length;
+    D.resRetryWrongBtn.title = missed.length ? `${missed.length} soruyu yeniden çöz` : 'Yanlış ya da boş soru yok';
+    D.resAiWeakBtn.disabled = !missed.length;
+
+    D.resBreakdown.replaceChildren(...items.map((it, i) => {
+      const sub = h('span', { class: 'bd-sub' });
+      if (it.type === 'mcq') {
+        const opts = mcqOptions(it.q);
+        const optText = (idx) => (idx != null && opts[idx] != null ? `${LETTERS[idx]}) ${String(opts[idx])}` : '—');
+        if (it.status === 'blank' && it.selected == null) sub.append('Boş bırakıldı · Doğru: ', h('b', null, optText(it.correctIndex)));
+        else if (it.status === 'blank') sub.append('Kontrol edilmedi · Seçimin: ', h('b', null, optText(it.selected)));
+        else if (it.status === 'pass') sub.append('Cevabın: ', h('b', null, optText(it.selected)));
+        else sub.append('Cevabın: ', h('b', null, optText(it.selected)), ' · Doğru: ', h('b', null, optText(it.correctIndex)));
+        const expl = String(it.q.explanation || '').trim();
+        if (expl && it.status !== 'pass') {
+          const e = h('span', { class: 'bd-expl' });
+          appendInline(e, expl.length > 260 ? expl.slice(0, 257) + '…' : expl);
+          sub.append(e);
+        }
+      } else if (it.status === 'blank') {
+        sub.append('Test çalıştırılmadı');
+      } else {
+        const t = Number(it.total) || 0;
+        sub.append(t ? `${Number(it.passed) || 0}/${t} test geçti` : (it.status === 'pass' ? 'Tüm testler geçti' : 'Testler geçmedi'));
+      }
+      const b = h('button', { type: 'button', class: it.status, title: 'Bu soruya git' },
+        h('span', { class: 'bd-icon' }, icon(it.status === 'pass' ? 'check' : it.status === 'fail' ? 'x' : 'clock')),
+        h('span', { class: 'bd-main' },
+          h('span', { class: 'bd-title' }, `${i + 1}. ${it.title}`),
+          h('span', { class: 'bd-tags' },
+            h('span', { class: `tag ${it.type === 'mcq' ? 'tag-violet' : 'tag-amber'}` }, it.type === 'mcq' ? 'MCQ' : 'Kod'),
+            it.topic ? h('span', { class: 'tag tag-muted' }, it.topic) : null),
+          sub),
+        h('span', { class: 'bd-pts mono' }, `${it.earned}/${it.points}p`));
+      b.addEventListener('click', () => jumpToQuestion(it.id));
       return h('li', null, b);
     }));
-    openModal('examModal');
-    if (auto) toast('warn', 'Süre doldu', 'Sınav otomatik olarak bitirildi.');
+  }
+
+  async function jumpToQuestion(qid) {
+    const rep = state.lastReport;
+    if (!rep) return;
+    await openPack(rep.packId, { questionId: qid });
+  }
+
+  async function retryWrong() {
+    const rep = state.lastReport;
+    if (!rep) return;
+    const ids = rep.items.filter((it) => it.status !== 'pass').map((it) => it.id);
+    if (!ids.length) return;
+    resetMcqState(rep.packId, ids.filter((id) => (rep.items.find((it) => it.id === id) || {}).type === 'mcq'));
+    const ok = await openPack(rep.packId, { ids, fresh: true });
+    if (ok) toast('info', 'Yanlışları tekrar', `${ids.length} soru seni bekliyor.`, { timeout: 2600 });
+  }
+
+  function aiFromWeak() {
+    const rep = state.lastReport;
+    if (!rep || state.genBusy) return;
+    const missed = rep.items.filter((it) => it.status !== 'pass');
+    if (!missed.length) return;
+    const topics = [...new Set(missed.map((it) => String(it.topic || '').trim()).filter(Boolean))];
+    const md = [`# ${rep.title} · yanlış ya da boş kalan sorular`, ''];
+    missed.forEach((it, i) => {
+      const q = it.q;
+      md.push(`## ${i + 1}. ${it.title}${it.topic ? ` (${it.topic})` : ''}`, '', String(q.prompt || '').trim(), '');
+      if (it.type === 'mcq') {
+        if (q.code_snippet) md.push('```python', String(q.code_snippet).replace(/\s+$/, ''), '```', '');
+        mcqOptions(q).forEach((o, k) => md.push(`- ${LETTERS[k]}) ${o}`));
+        if (Number.isInteger(it.correctIndex)) md.push('', `Doğru cevap: ${LETTERS[it.correctIndex]}`);
+        if (q.explanation) md.push('', `Açıklama: ${String(q.explanation).trim()}`);
+      } else if (q.solution_code) {
+        md.push('Örnek çözüm:', '```python', String(q.solution_code).replace(/\s+$/, ''), '```');
+      }
+      md.push('');
+    });
+    D.sourceText.value = md.join('\n');
+    state.genSourceFilename = '';
+    D.genFocus.value = topics.join(', ');
+    D.genTitle.value = `${rep.title} · Tekrar`;
+    if (GEN_MODES.includes(rep.questionMode)) setGenMode(rep.questionMode);
+    D.genAdvanced.open = true;
+    updateSourceMeta();
+    showGenError('');
+    showView('studio');
+    renderPackGrid();
+    D.genSubmitBtn.focus({ preventScroll: true });
+    D.generateForm.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    toast('info', 'Kaynak hazır', `${missed.length} sorudan not çıkarıldı${topics.length ? ` · odak: ${topics.slice(0, 3).join(', ')}` : ''}. "Testi Hazırla"ya bas.`, { timeout: 5000 });
+  }
+
+  async function restartPack() {
+    const rep = state.lastReport;
+    const packId = rep ? rep.packId : state.packId;
+    if (!packId) return;
+    const meta = packMeta(packId) || {};
+    const ok = await confirmDialog({
+      title: 'Paket baştan çözülsün mü?',
+      text: `"${meta.title || (rep && rep.title) || 'Paket'}" için tüm ilerlemen, cevapların ve kayıtlı kodların silinir. Bu işlem geri alınamaz.`,
+      okText: 'Baştan Çöz',
+      danger: true,
+    });
+    if (!ok) return;
+    cancelPendingSave();
+    const r = await api('/api/progress/reset', { method: 'POST', body: { pack_id: packId } });
+    if (!r.ok) {
+      toast('error', 'İlerleme sıfırlanamadı', r.error);
+      return;
+    }
+    clearLocalCode(packId);
+    LS.del(K.activeQ(packId));
+    await openPack(packId, { force: true, fresh: true });
+    loadPacks();
   }
 
   /* ------------------------------------------------------------------ *
-   * Layout: splitters, sidebar
+   * Layout: splitters
    * ------------------------------------------------------------------ */
   const layout = Object.assign({ problemPct: 42, consolePx: 280 }, LS.getJSON(K.layout, {}) || {});
 
@@ -2379,53 +3005,40 @@
     });
   }
 
-  function setSidebarCollapsed(c) {
-    D.app.classList.toggle('sidebar-collapsed', c);
-    LS.set(K.sidebarCollapsed, c ? '1' : '0');
-    D.sidebarToggle.setAttribute('aria-label', c ? 'Kenar çubuğunu genişlet' : 'Kenar çubuğunu daralt');
-  }
-
-  function setSidebarOpen(open) {
-    D.app.classList.toggle('sidebar-open', open);
-    D.sidebarScrim.hidden = !open;
-  }
 
   /* ------------------------------------------------------------------ *
    * Event wiring
    * ------------------------------------------------------------------ */
   function bindEvents() {
     // top bar
-    D.packSelect.addEventListener('change', () => selectPack(D.packSelect.value));
-    D.packDeleteBtn.addEventListener('click', deleteCurrentPack);
-    D.examToggle.addEventListener('click', toggleExam);
-    D.examFinishBtn.addEventListener('click', () => finishExam());
+    D.brandHome.addEventListener('click', goStudio);
     D.providersPill.addEventListener('click', openProviders);
     D.cheatsheetBtn.addEventListener('click', () => (drawerOpen() ? closeCheatsheet() : openCheatsheet()));
-    D.generateBtn.addEventListener('click', openGenerate);
-    D.mobileMenuBtn.addEventListener('click', () => setSidebarOpen(!D.app.classList.contains('sidebar-open')));
 
-    // sidebar
-    D.sidebarToggle.addEventListener('click', () => setSidebarCollapsed(!D.app.classList.contains('sidebar-collapsed')));
-    D.sidebarScrim.addEventListener('click', () => setSidebarOpen(false));
-    $$('.chip[data-filter]').forEach((c) => c.addEventListener('click', () => {
-      state.filter = c.dataset.filter;
-      LS.set(K.filter, state.filter);
-      renderQuestionList();
-    }));
-    D.prevBtn.addEventListener('click', () => gotoRelative(-1));
-    D.nextBtn.addEventListener('click', () => gotoRelative(1));
-    D.resetPackProgressBtn.addEventListener('click', resetPackProgress);
+    // player header + footer
+    D.backToStudioBtn.addEventListener('click', goStudio);
+    D.examToggle.addEventListener('click', toggleExam);
+    D.finishTestBtn.addEventListener('click', () => finishTest());
+    D.prevQBtn.addEventListener('click', () => gotoRelative(-1));
+    D.nextQBtn.addEventListener('click', () => gotoRelative(1));
 
-    // problem pane
+    // MCQ stage
+    D.mcqPrimaryBtn.addEventListener('click', mcqPrimary);
+    D.mcqCoachBtn.addEventListener('click', askMcqCoach);
+    D.mcqHint.addEventListener('toggle', () => {
+      if (examActive() && D.mcqHint.open) D.mcqHint.open = false;
+    });
+
+    // code stage · problem pane
     D.copySolutionBtn.addEventListener('click', () => {
       const q = currentQuestion();
-      if (q && q.solution_code && !state.exam) copyText(q.solution_code);
+      if (q && q.solution_code && !examActive()) copyText(q.solution_code);
     });
     D.solutionAccordion.addEventListener('toggle', () => {
-      if (state.exam && D.solutionAccordion.open) D.solutionAccordion.open = false;
+      if (examActive() && D.solutionAccordion.open) D.solutionAccordion.open = false;
     });
     D.hintAccordion.addEventListener('toggle', () => {
-      if (state.exam && D.hintAccordion.open) D.hintAccordion.open = false;
+      if (examActive() && D.hintAccordion.open) D.hintAccordion.open = false;
     });
     $$('[data-coach-mode]', D.coachBox).forEach((b) => b.addEventListener('click', () => askCoach(b.dataset.coachMode)));
     D.coachClose.addEventListener('click', () => { state.coachToken++; D.coachOutput.hidden = true; });
@@ -2473,52 +3086,64 @@
     });
     D.confirmOk.addEventListener('click', confirmAccept);
     D.confirmCancel.addEventListener('click', () => closeModal('confirmModal'));
-    D.examCloseBtn.addEventListener('click', () => closeModal('examModal'));
 
-    // generate modal
+    // studio · generate form
     D.generateForm.addEventListener('submit', submitGenerate);
-    D.genCancelBtn.addEventListener('click', () => {
-      if (state.genBusy && state.genAbort) state.genAbort.abort();
-      else closeModal('generateModal');
-    });
-    D.genProvider.addEventListener('change', updateGenCustomHint);
+    D.genCancelBtn.addEventListener('click', () => { if (state.genBusy && state.genAbort) state.genAbort.abort(); });
     D.genOpenProviders.addEventListener('click', openProviders);
+    $$('.mode-card[data-mode]', D.modeCards).forEach((c) => c.addEventListener('click', () => { if (!state.genBusy) setGenMode(c.dataset.mode); }));
+    $$('.chip[data-count]', D.countChips).forEach((c) => c.addEventListener('click', () => { if (!state.genBusy) setGenCount(c.dataset.count); }));
+    $$('.chip[data-diff]', D.diffChips).forEach((c) => c.addEventListener('click', () => { if (!state.genBusy) setGenDiff(c.dataset.diff); }));
+    D.sourceClearBtn.addEventListener('click', clearSource);
     D.sourceText.addEventListener('input', () => { updateSourceMeta(); if (!D.genError.hidden) showGenError(''); });
-    D.dropZone.addEventListener('click', (e) => { if (e.target !== D.fileInput) D.fileInput.click(); });
+    D.dropZone.addEventListener('click', (e) => { if (!state.genBusy && e.target !== D.fileInput) D.fileInput.click(); });
     D.dropZone.addEventListener('keydown', (e) => {
+      if (state.genBusy) return;
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); D.fileInput.click(); }
     });
     D.fileInput.addEventListener('change', () => { const f = D.fileInput.files && D.fileInput.files[0]; if (f) handleFile(f); });
     ['dragenter', 'dragover'].forEach((ev) => D.dropZone.addEventListener(ev, (e) => {
       e.preventDefault();
-      e.dataTransfer.dropEffect = 'copy';
-      D.dropZone.classList.add('drag');
+      e.dataTransfer.dropEffect = state.genBusy ? 'none' : 'copy';
+      if (!state.genBusy) D.dropZone.classList.add('drag');
     }));
     ['dragleave', 'dragend'].forEach((ev) => D.dropZone.addEventListener(ev, (e) => {
       if (!D.dropZone.contains(e.relatedTarget)) D.dropZone.classList.remove('drag');
     }));
     D.dropZone.addEventListener('drop', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       D.dropZone.classList.remove('drag');
       const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
       if (f) handleFile(f);
     });
-    // Dropping a file anywhere else must not navigate away from the IDE.
+    // Dropping a file anywhere else must not navigate away; on Studio it still loads the note.
     window.addEventListener('dragover', (e) => e.preventDefault());
     window.addEventListener('drop', (e) => {
       e.preventDefault();
-      if (!D.generateModal.hidden && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
+      if (state.view === 'studio' && e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]);
     });
+
+    // studio · pack grid
+    $$('.tab[data-filter]', D.packFilters).forEach((t) => t.addEventListener('click', () => setPackFilter(t.dataset.filter)));
+
+    // results
+    D.resRetryWrongBtn.addEventListener('click', retryWrong);
+    D.resAiWeakBtn.addEventListener('click', aiFromWeak);
+    D.resRestartBtn.addEventListener('click', restartPack);
+    D.resStudioBtn.addEventListener('click', goStudio);
 
     // providers modal
     D.providersRefreshBtn.addEventListener('click', loadProviders);
     D.customCommandInput.addEventListener('input', () => {
       state.customCommand = D.customCommandInput.value;
       LS.set(K.customCommand, state.customCommand);
+      renderGenProviderPills();
     });
     D.defaultModelInput.addEventListener('input', () => {
       state.model = D.defaultModelInput.value.trim();
       LS.set(K.model, state.model);
+      renderGenProviderPills();
     });
 
     // drawer
@@ -2532,28 +3157,28 @@
       if (e.key === 'Escape') {
         const top = state.modalStack[state.modalStack.length - 1];
         if (top) { e.preventDefault(); closeModal(top); return; }
-        if (drawerOpen()) { e.preventDefault(); closeCheatsheet(); return; }
-        if (D.app.classList.contains('sidebar-open')) { setSidebarOpen(false); return; }
+        if (drawerOpen()) { e.preventDefault(); closeCheatsheet(); }
         return;
       }
-      if (state.modalStack.length) return;
+      if (state.modalStack.length || state.view !== 'player') return;
       const mod = e.ctrlKey || e.metaKey;
+      const q = currentQuestion();
       if (e.key === 'Enter' && mod && e.target !== ta && e.target !== D.scratchExtra) {
-        e.preventDefault();
-        runTests();
+        if (q && qType(q) === 'code') { e.preventDefault(); runTests(); }
         return;
       }
       if (e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         e.preventDefault();
         gotoRelative(e.key === 'ArrowUp' ? -1 : 1);
+        return;
       }
+      onMcqKeydown(e);
     });
 
     window.addEventListener('beforeunload', flushSaveOnUnload);
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'hidden') flushSave();
     });
-    window.addEventListener('resize', () => { if (!isMobile()) setSidebarOpen(false); });
   }
 
   /* ------------------------------------------------------------------ *
@@ -2570,41 +3195,38 @@
 
   async function init() {
     applyLayout();
-    setSidebarCollapsed(LS.get(K.sidebarCollapsed) === '1');
     bindEvents();
     switchTab('tests');
     resetTestView();
     setSaveStatus('idle');
     updateProvidersPill();
     renderEditor();
+    setGenMode(state.genMode);
+    setGenCount(state.genCount);
+    setGenDiff(state.genDiff);
+    updateSourceMeta();
+    showView('studio');
 
-    const savedExam = LS.getJSON(K.exam);
-    if (savedExam && savedExam.packId && Number(savedExam.startedAt) && Number(savedExam.durationMs)) {
-      state.exam = { solved: {}, ...savedExam };
-    }
+    let savedExam = LS.getJSON(K.exam);
+    if (!(savedExam && savedExam.packId && Number(savedExam.startedAt) && Number(savedExam.durationMs))) savedExam = null;
 
     checkHealth();
     loadProviders();
+    loadPresets();
 
     const ok = await loadPacks();
-    if (!ok) {
-      showEmptyProblem('Paketler yüklenemedi. Sunucuyu kontrol edip sayfayı yenile.');
-      return;
-    }
-    if (!state.packs.length) {
-      if (state.exam) { state.exam = null; LS.del(K.exam); }
-      showEmptyProblem('Henüz paket yok. "Notundan Test Üret" ile bir tane oluştur.');
-      return;
-    }
-    if (state.exam && !packMeta(state.exam.packId)) { state.exam = null; LS.del(K.exam); }
-
-    const preferred = (state.exam && state.exam.packId) || LS.get(K.activePack);
-    const packId = packMeta(preferred) ? preferred : state.packs[0].id;
-    await selectPack(packId);
-
-    if (state.exam) {
-      applyExamUI();
-      startExamTimer();
+    if (!ok) return;
+    if (savedExam && packMeta(savedExam.packId)) {
+      const opened = await openPack(savedExam.packId);
+      if (opened) {
+        state.exam = { solved: {}, tried: {}, answers: {}, ...savedExam };
+        state.session = { packId: savedExam.packId, ids: null, startedAt: Number(savedExam.startedAt) };
+        applyExamUI();
+        startExamTimer();
+        toast('info', 'Sınav sürüyor', `"${savedExam.packTitle || 'Paket'}" sınavına kaldığın yerden devam ediyorsun.`, { timeout: 4000 });
+      }
+    } else if (savedExam) {
+      LS.del(K.exam);
     }
     prefetchPackDetails();
   }
