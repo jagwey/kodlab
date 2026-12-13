@@ -1,5 +1,5 @@
 Name:           lunax-note
-Version:        3.3.1
+Version:        3.4.0
 Release:        1%{?dist}
 Summary:        Lunax Note — Yerel AI Çalışma Defteri, Test Stüdyosu ve Python IDE
 
@@ -128,6 +128,11 @@ EOF
 %{_userunitdir}/lunax-note.service
 
 %changelog
+* Sun Dec 13 2026 Jagwey <jagwey@users.noreply.github.com> - 3.4.0-1
+- Google NotebookLM Takeout (.zip) toplu içe aktarıcı (/api/notebooklm/import-takeout): klasör bazlı defter oluşturma, JSON/Markdown/belge çıkarımı ve arşiv güvenlik sınırları
+- Kişisel NotebookLM arayüzü: 150 MB'a kadar otomatik gzip destekli sürükle-bırak alanı, notebooklm.google.com ve takeout.google.com hızlı bağlantıları
+- Google Cloud & Enterprise tespiti: gcloud CLI hesap/proje algılama, resmi global-discoveryengine :listRecentlyViewed uç noktası ve net Türkçe Enterprise API rehberliği
+
 * Sun Dec 13 2026 Jagwey <jagwey@users.noreply.github.com> - 3.3.1-1
 - Gemini CLI: bireysel OAuth artık hazır sayılmıyor; API anahtarı veya GOOGLE_CLOUD_PROJECT gerekiyor
 - Otomatik sağlayıcı devri: seçili motor hazır değilse ya da başarısız olursa hazır olan diğer motorla üretim sürüyor

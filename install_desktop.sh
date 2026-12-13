@@ -52,6 +52,12 @@ build_service_path() {
 
   add_dir "$HOME/.local/bin"
   add_dir "$HOME/.local/share/pnpm"
+  if [[ -d "$HOME/google-cloud-sdk/bin" ]]; then
+    add_dir "$HOME/google-cloud-sdk/bin"
+  fi
+  if [[ -d "/opt/google-cloud-sdk/bin" ]]; then
+    add_dir "/opt/google-cloud-sdk/bin"
+  fi
 
   shopt -s nullglob
   for dir in "$HOME/.local/share/fnm/node-versions/"*/installation/bin; do

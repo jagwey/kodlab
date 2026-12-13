@@ -181,8 +181,27 @@ def mask_secret(val: str | None) -> str:
     return "****"
 
 
+def find_gcloud() -> str | None:
+    """Locate the gcloud executable via PATH or standard SDK install locations."""
+    found = shutil.which("gcloud")
+    if found:
+        return found
+    candidates = (
+        Path("/opt/google-cloud-sdk/bin/gcloud"),
+        Path("/usr/local/bin/gcloud"),
+        Path.home() / "google-cloud-sdk/bin/gcloud",
+    )
+    for candidate in candidates:
+        try:
+            if candidate.is_file() and os.access(candidate, os.X_OK):
+                return str(candidate)
+        except OSError:
+            continue
+    return None
+
+
 def gcloud_available() -> bool:
-    return shutil.which("gcloud") is not None
+    return find_gcloud() is not None
 
 
 def _resolve_from_saved(saved: dict[str, str], key: str) -> str | None:
@@ -205,6 +224,7 @@ def masked_credentials() -> dict[str, Any]:
         out[key] = {"set": bool(val), "masked": mask_secret(val)}
     out["google_cloud_project"] = _resolve_from_saved(saved, "google_cloud_project") or ""
     out["gcloud_available"] = gcloud_available()
+    out["google_cloud_account"] = get_gcloud_account() or ""
     return out
 
 
@@ -218,7 +238,7 @@ def _run_gcloud(args: list[str], force: bool = False) -> str:
             if cached is not None and (time.monotonic() - cached[0]) < GCLOUD_CACHE_TTL:
                 return cached[1]
     val = ""
-    gcloud = shutil.which("gcloud")
+    gcloud = find_gcloud()
     if gcloud:
         try:
             proc = subprocess.run([gcloud, *args], capture_output=True, timeout=GCLOUD_TIMEOUT,
@@ -243,6 +263,10 @@ def get_gcloud_access_token(force: bool = False) -> str | None:
 
 def get_gcloud_project(force: bool = False) -> str | None:
     return _run_gcloud(["config", "get-value", "project"], force=force) or None
+
+
+def get_gcloud_account(force: bool = False) -> str | None:
+    return _run_gcloud(["config", "get-value", "account"], force=force) or None
 
 
 def get_gcloud_token_and_project(force: bool = False) -> tuple[str | None, str | None, str]:

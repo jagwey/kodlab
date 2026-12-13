@@ -45,7 +45,7 @@ import providers  # noqa: E402
 import runner  # noqa: E402
 
 APP_NAME = "Lunax Note"
-APP_VERSION = "3.3.1"
+APP_VERSION = "3.4.0"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 MAX_BODY = 32 * 1024 * 1024
@@ -1393,6 +1393,12 @@ class KodLabHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
+    def _header_filename(self, default: str = "dosya.bin") -> str:
+        raw_name = unquote(self.headers.get("X-Filename") or "").strip()
+        if not raw_name:
+            return default
+        return Path(raw_name.replace("\\", "/")).name or default
+
     def _read_upload_bytes(self, max_bytes: int = MAX_RAW_UPLOAD) -> tuple[bytes, int, bool]:
         length_hdr = self.headers.get("Content-Length")
         if length_hdr is None:
@@ -1743,6 +1749,9 @@ class KodLabHandler(BaseHTTPRequestHandler):
         if path == "/api/import/bundle":
             self._post_import_bundle()
             return
+        if path == "/api/notebooklm/import-takeout":
+            self._post_notebooklm_import_takeout()
+            return
         m_src = re.fullmatch(r"/api/notebooks/([^/]+)/sources", path)
         if m_src:
             self._post_notebook_add_source_req(unquote(m_src.group(1)))
@@ -1909,6 +1918,17 @@ class KodLabHandler(BaseHTTPRequestHandler):
     def _post_notebooklm_import(self, body: dict[str, Any]) -> None:
         nb = notebooks.import_notebooklm(NOTEBOOKS_DIR, body)
         self._send_json({"ok": True, "notebook": nb})
+
+    def _post_notebooklm_import_takeout(self) -> None:
+        raw, _orig_len, _was_gz = self._read_upload_bytes(max_bytes=MAX_RAW_UPLOAD)
+        filename = self._header_filename("takeout.zip")
+        res = notebooks.import_notebooklm_takeout_zip(
+            NOTEBOOKS_DIR,
+            raw,
+            lambda b, n: extract_text_with_meta(n, b)[0],
+            filename=filename,
+        )
+        self._send_json(res)
 
     def _post_login(self, body: dict[str, Any]) -> None:
         pid = str(body.get("provider_id") or "")

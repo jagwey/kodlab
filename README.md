@@ -8,6 +8,12 @@ Lunax Note; ders notlarınızı, PDF'lerinizi, web bağlantılarınızı ve Goog
 
 ---
 
+## v3.4.0 Kişisel Google NotebookLM Takeout İçe Aktarıcı & `gcloud` Enterprise Tespiti
+
+- **Google NotebookLM Takeout (`.zip`) Toplu İçe Aktarıcı (`/api/notebooklm/import-takeout`):** Kişisel `notebooklm.google.com` hesabından Google Takeout ile indirilen `.zip` arşivini klasör yapısına göre otomatik çalışma defterlerine ayırır; Markdown, JSON, PDF, DOCX, PPTX, TXT ve HTML kaynaklarını güvenli boyut/şifre/bozuk arşiv denetimleriyle tek seferde içe aktarır.
+- **150 MB Auto-Gzip Sürükle-Bırak & Hızlı Bağlantılar:** NotebookLM içe aktarma modalında 150 MB'a kadar otomatik gzip sıkıştırmalı sürükle-bırak/dosya seçme alanı (`#nlmTakeoutDrop`) ile doğrudan `notebooklm.google.com` ve `takeout.google.com/settings/takeout/custom/notebooklm` kısayolları eklendi.
+- **`gcloud` CLI Hesap/Proje & Resmi Enterprise API Tespiti:** Aktif `gcloud` hesabı ve proje kimliği otomatik algılanır (`GET /api/credentials`, `GET /api/notebooklm/cloud`); resmi `global-discoveryengine.googleapis.com/v1alpha/.../notebooks:listRecentlyViewed` uç noktası üzerinden Enterprise API yetkisi olmayan kişisel projelerde `enterprise_blocked` durumu ve net Türkçe yönlendirme gösterilir.
+
 ## v3.3.1 Dürüst Gemini Algılama & Otomatik Sağlayıcı Devri
 
 - **Gemini CLI:** Google bireysel Gemini CLI OAuth girişini kapattı. Yalnız `~/.gemini/oauth_creds.json` varsa Gemini artık "hazır" sayılmaz; `GEMINI_API_KEY` ya da `GOOGLE_CLOUD_PROJECT` gerekir. Yerine Google Antigravity (`agy`) veya Claude Code CLI önerilir.
@@ -88,13 +94,13 @@ Hazır paketleri [GitHub Releases](https://github.com/jagwey/kodlab/releases) sa
 
 | Platform | Paket | Özellik |
 | --- | --- | --- |
-| **Fedora Linux** *(Öncelikli)* | `lunax-note-3.3.1-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`lunax-note`), native dosya kaydetme diyaloğu, `Adw.ToastOverlay`, `/usr/bin/lunax-note-server`, `systemd --user` servisi ve opsiyonel `ghostscript` PDF sıkıştırma desteği |
+| **Fedora Linux** *(Öncelikli)* | `lunax-note-3.4.0-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`lunax-note`), native dosya kaydetme diyaloğu, `Adw.ToastOverlay`, `/usr/bin/lunax-note-server`, `systemd --user` servisi ve opsiyonel `ghostscript` PDF sıkıştırma desteği |
 | **Windows 10/11** | `LunaxNote-Windows-x64.exe` | Tek dosyalık taşınabilir uygulama (WebView2 yerel pencere + frozen Python arka ucu + indirme desteği) |
 | **Android** | `LunaxNote-Android.apk` | Çevrimdışı 12 soruluk Python Quiz + Flashcard, telefondan Gemini/Claude API ile test/kart üretimi ve aynı Wi-Fi'dan PC Lunax Note (`--lan`) bağlantısı |
 
 ### Fedora `.rpm` Kurulumu (Önerilen)
 ```bash
-sudo dnf install ./lunax-note-3.3.1-1.fc*.noarch.rpm
+sudo dnf install ./lunax-note-3.4.0-1.fc*.noarch.rpm
 lunax-note
 ```
 
@@ -112,7 +118,7 @@ bash packaging/fedora/build_rpm.sh   # Yerel .noarch.rpm paketi üret (dist/ alt
 
 | Dosya / Dizin | Sorumluluk |
 | --- | --- |
-| `server.py` | Yerel/LAN HTTP API (`3.3.1`), gzip/ZIP+Ghostscript sıkıştırma, dayanıklı `.pptx` (`_rels` konuşmacı notlu)/`.docx`/`.odt`/`.odp`/`.zip` ayrıştırıcı, AST risk taramalı `.lunax.zip` dışa/içe aktarma, `/api/analytics` (zayıf soru odakları) + idempotent Pomodoro, `Host` + port-sıkı `Origin` + dinamik `lan_ips` + `--lan` token |
+| `server.py` | Yerel/LAN HTTP API (`3.4.0`), NotebookLM Takeout `.zip` toplu içe aktarma, gzip/ZIP+Ghostscript sıkıştırma, dayanıklı `.pptx` (`_rels` konuşmacı notlu)/`.docx`/`.odt`/`.odp`/`.zip` ayrıştırıcı, AST risk taramalı `.lunax.zip` dışa/içe aktarma, `/api/analytics` (zayıf soru odakları) + idempotent Pomodoro, `Host` + port-sıkı `Origin` + dinamik `lan_ips` + `--lan` token |
 | `providers.py` | Çoklu CLI (`agy` öncelikli `--model`/`--disable-slash-commands`, `claude`, `gemini`, `codex`, özel) + HTTPS API (`gemini_api`, `claude_api`) + otomatik failover + negatif `starter_code`/`ast.Assert`/`question_mode` doğrulama kapısı |
 | `credentials.py` | `0600` izinli yerel anahtar/GCP/OAuth deposu (30 sn `gcloud` önbellekli) |
 | `notebooks.py` | NotebookLM tarzı çalışma defterleri, 5 kutulu Leitner/SRS bilgi kartları (`due_count`), URL kazıyıcı (SSRF korumalı), rehber/flashcard/sohbet + Google Discovery Engine API |

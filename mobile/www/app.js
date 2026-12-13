@@ -4,7 +4,7 @@
 
 (function () {
   // ---------------------------------------------------------------- sabitler
-  var VERSION = "3.3.1";
+  var VERSION = "3.4.0";
   var GEMINI_MODEL = "gemini-2.5-flash";
   var CLAUDE_MODEL = "claude-sonnet-4-6";
   var MAX_NOTES = 30000;

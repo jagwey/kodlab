@@ -24,7 +24,16 @@
   - **Windows:** PyInstaller + `pywebview` tek dosyalık `LunaxNote-Windows-x64.exe` (`packaging/windows/`).
   - **Android:** Capacitor hibrit `LunaxNote-Android.apk` (`mobile/` — çevrimdışı 12 soruluk quiz & flashcard, telefondan Gemini/Claude API ile üretim, yerel Wi-Fi `--lan` ile PC Lunax Note bağlantısı).
 
-### v3.3.1 — Dürüst Gemini OAuth Algılama & Otomatik Sağlayıcı Devri (Güncel)
+### v3.4.0 — Kişisel NotebookLM Google Takeout (`.zip`) İçe Aktarıcı & `gcloud` Enterprise API Tespiti (Güncel)
+- **Google NotebookLM Takeout (`.zip`) Toplu İçe Aktarıcı (`notebooks.py`, `server.py`):**
+  - `POST /api/notebooklm/import-takeout` uç noktası ile 150 MB'a kadar ham ikili veya `Content-Encoding: gzip` sıkıştırılmış Takeout `.zip` arşivleri klasör bazında çalışma defterlerine ayrılır; JSON, Markdown, TXT, HTML, PDF ve Office belgeleri şifre/bozuk arşiv/boyut sınırlarıyla (`file_corrupt`, `file_encrypted`, `archive_too_large`) güvenle işlenir.
+- **NotebookLM İçe Aktarma Arayüzü (`static/index.html`, `static/app.js`, `static/style.css`):**
+  - 150 MB auto-gzip destekli sürükle-bırak alanı (`#nlmTakeoutDrop`, `#nlmTakeoutBtn`), `notebooklm.google.com` ve `takeout.google.com/settings/takeout/custom/notebooklm` hızlı bağlantıları ile canlı hesap/proje rozeti (`Hesap Bağlı · Enterprise Yok`) eklendi.
+- **`gcloud` CLI & Resmi Discovery Engine Uç Noktası (`credentials.py`, `notebooks.py`):**
+  - `gcloud` CLI varlığı ve aktif hesap/proje algılaması eklendi; `global-discoveryengine.googleapis.com/v1alpha/.../locations/global/notebooks:listRecentlyViewed` uç noktası (`recentlyViewedNotebooks`) ile Enterprise erişimi kapalı kişisel projeler `enterprise_blocked: true` ve net Türkçe yönlendirmeyle raporlanır.
+- **Paket:** `dist/lunax-note-3.4.0-1.fc45.noarch.rpm`.
+
+### v3.3.1 — Dürüst Gemini OAuth Algılama & Otomatik Sağlayıcı Devri
 - **`providers.py`:** `_auth_status("gemini")` yalnız OAuth dosyası varken `False` döner (API anahtarı veya `GOOGLE_CLOUD_PROJECT(_ID)` gerekir). `call_provider(..., allow_fallback=True)`: belirli motor hazır değilse/başarısızsa kalan hazır motorlar `model=None` ile denenir, sonuç `fallback_from` + `fallback_reason` taşır. `test_provider` devirsiz (`allow_fallback=False`).
 - **`notebooks.py`, `generate_exam_pack`, `ask_ai_coach`:** dönüşlere `fallback_from` / `fallback_reason` eklendi.
 - **`static/app.js`:** `healStaleProvider()` bayat `kodlab.provider` tercihini `auto`'ya çevirir; durum noktası seçili motorun gerçek durumunu gösterir; 7 üretim akışında `notifyFallback()` bilgilendirme toast'ı.

@@ -208,6 +208,7 @@
 
     nlmModal nlmTitle nlmCloudRefreshBtn nlmCloudBadge nlmOpenCredsBtn nlmCloudReason nlmCloudList
     nlmSetupSteps nlmManualForm nlmManualTitle nlmManualText nlmManualError nlmManualSubmitBtn
+    nlmTakeoutDrop nlmTakeoutInput nlmTakeoutBtn nlmTakeoutStatus nlmTakeoutError
 
     confirmModal confirmTitle confirmText confirmCancel confirmOk
     drawerBackdrop cheatsheetDrawer cheatsheetTitle cheatsheetTitleText cheatsheetRefresh
@@ -5013,6 +5014,7 @@
     D.nlmManualError.hidden = true;
     D.nlmManualTitle.value = '';
     D.nlmManualText.value = '';
+    resetNlmTakeoutUi();
     openModal('nlmModal');
     loadNlmCloud();
   }
@@ -5033,10 +5035,23 @@
       D.nlmCloudReason.textContent = r.error || 'NotebookLM bulut durumu alınamadı.';
       return;
     }
+    const acctParts = [];
+    if (r.account) acctParts.push(`Hesap: ${r.account}`);
+    if (r.project) acctParts.push(`Proje: ${r.project}`);
+    if (r.gcloud_available === false) acctParts.push('gcloud CLI bulunamadı');
+    const acctLine = acctParts.join(' · ');
+    const withAcct = (txt) => (acctLine ? `${acctLine}. ${txt}` : txt);
+    if (r.enterprise_blocked) {
+      D.nlmCloudBadge.textContent = 'Hesap Bağlı · Enterprise Yok';
+      D.nlmCloudBadge.className = 'tag tag-amber';
+      D.nlmCloudReason.textContent = withAcct(r.reason || 'Google hesabı bağlı, ancak bu projede NotebookLM Enterprise API etkin değil. Kişisel Gmail defterleri için yukarıdaki Google Takeout (.zip) içe aktarımını kullan.');
+      renderNlmSetupSteps(r.setup_steps);
+      return;
+    }
     if (r.connected) {
       D.nlmCloudBadge.textContent = r.project ? `Bağlı · ${r.project}` : 'Bağlı';
       D.nlmCloudBadge.className = 'tag tag-green';
-      D.nlmCloudReason.textContent = r.reason || 'Google NotebookLM bulut defterleri listelendi.';
+      D.nlmCloudReason.textContent = withAcct(r.reason || 'Google NotebookLM bulut defterleri listelendi.');
       const items = Array.isArray(r.notebooks) ? r.notebooks : [];
       if (!items.length) {
         D.nlmCloudList.replaceChildren(h('div', { class: 'muted small' }, 'Bu projede içe aktarılacak bulut defteri bulunamadı.'));
@@ -5054,19 +5069,84 @@
         }));
       }
     } else {
-      D.nlmCloudBadge.textContent = 'Bağlı Değil';
+      const partial = Boolean(r.account || r.project);
+      D.nlmCloudBadge.textContent = partial ? (r.account ? 'Hesap Var · API Bağlı Değil' : 'Proje Var · Token Yok') : 'Bağlı Değil';
       D.nlmCloudBadge.className = 'tag tag-amber';
-      D.nlmCloudReason.textContent = r.reason || 'Bulut erişimi için Google Cloud Project ID ve OAuth token / gcloud oturumu gerekir.';
-      const steps = Array.isArray(r.setup_steps) ? r.setup_steps.filter(Boolean) : [];
-      if (steps.length) {
-        D.nlmSetupSteps.hidden = false;
-        D.nlmSetupSteps.replaceChildren(...steps.map((st) => {
-          const li = h('li');
-          appendInline(li, String(st));
-          return li;
-        }));
-      }
+      D.nlmCloudReason.textContent = withAcct(r.reason || 'Bulut erişimi için Google Cloud Project ID ve OAuth token / gcloud oturumu gerekir.');
+      renderNlmSetupSteps(r.setup_steps);
     }
+  }
+
+  function renderNlmSetupSteps(rawSteps) {
+    const steps = Array.isArray(rawSteps) ? rawSteps.filter(Boolean) : [];
+    if (!steps.length) return;
+    D.nlmSetupSteps.hidden = false;
+    D.nlmSetupSteps.replaceChildren(...steps.map((st) => {
+      const li = h('li');
+      appendInline(li, String(st));
+      return li;
+    }));
+  }
+
+  /* ---------- NotebookLM · Google Takeout (.zip) bulk import ---------- */
+  let nlmTakeoutBusy = false;
+
+  function resetNlmTakeoutUi() {
+    D.nlmTakeoutError.hidden = true;
+    D.nlmTakeoutError.textContent = '';
+    D.nlmTakeoutStatus.textContent = '';
+    D.nlmTakeoutInput.value = '';
+    D.nlmTakeoutDrop.classList.remove('drag', 'busy');
+  }
+
+  function showNlmTakeoutError(msg) {
+    D.nlmTakeoutError.hidden = !msg;
+    D.nlmTakeoutError.textContent = msg || '';
+  }
+
+  async function importNlmTakeoutFile(file) {
+    if (nlmTakeoutBusy || !file) return;
+    const name = String(file.name || '');
+    if (!/\.zip$/i.test(name)) {
+      showNlmTakeoutError('Yalnızca Google Takeout\'tan indirilen NotebookLM .zip arşivi yüklenebilir.');
+      D.nlmTakeoutInput.value = '';
+      return;
+    }
+    if (file.size > MAX_UPLOAD_BYTES) {
+      showNlmTakeoutError(`Arşiv 150 MB sınırını aşıyor (${fmtBytes(file.size)}). Takeout'u daha küçük parçalara bölerek indir.`);
+      D.nlmTakeoutInput.value = '';
+      return;
+    }
+    showNlmTakeoutError('');
+    nlmTakeoutBusy = true;
+    D.nlmTakeoutBtn.disabled = true;
+    D.nlmTakeoutDrop.classList.add('busy');
+    D.nlmTakeoutStatus.textContent = 'Arşiv analiz ediliyor ve defterler oluşturuluyor…';
+    let r;
+    try {
+      r = await uploadFileAutoGzip('/api/notebooklm/import-takeout', file);
+    } finally {
+      nlmTakeoutBusy = false;
+      D.nlmTakeoutBtn.disabled = false;
+      D.nlmTakeoutDrop.classList.remove('busy');
+      D.nlmTakeoutInput.value = '';
+    }
+    if (!r || !r.ok) {
+      D.nlmTakeoutStatus.textContent = '';
+      showNlmTakeoutError((r && r.error) || 'Takeout arşivi içe aktarılamadı.');
+      return;
+    }
+    const list = Array.isArray(r.notebooks) ? r.notebooks : [];
+    const firstId = list.length && list[0] ? (list[0].id || null) : null;
+    const imported = Number(r.imported_count) || list.length || 1;
+    const skipped = Number(r.skipped_count) || 0;
+    D.nlmTakeoutStatus.textContent = '';
+    if (state.view !== 'notebooks') showView('notebooks');
+    await loadNotebooks({ selectId: firstId });
+    if (firstId) await selectNotebook(firstId);
+    closeModal('nlmModal');
+    toast('success', `${imported} NotebookLM defteri içe aktarıldı`,
+      skipped ? `${skipped} öğe atlandı (boş veya desteklenmeyen).` : name, { timeout: 4200 });
   }
 
   async function importNlmCloudNotebook(cloudName, title, btn) {
@@ -5680,6 +5760,7 @@
       e.preventDefault();
       const files = e.dataTransfer && e.dataTransfer.files;
       if (!files || !files.length) return;
+      if (D.nlmModal && !D.nlmModal.hidden) return; // NotebookLM modalı açıkken yalnız Takeout alanı dosya alır
       if (state.view === 'studio') handleFile(files[0]);
       else if (state.view === 'notebooks' && state.activeNotebook) addNotebookFiles(files);
     });
@@ -5812,6 +5893,38 @@
       openProviders({ focusCred: 'credGcpProject' });
     });
     D.nlmManualForm.addEventListener('submit', submitNlmManual);
+    D.nlmTakeoutBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!nlmTakeoutBusy) D.nlmTakeoutInput.click();
+    });
+    D.nlmTakeoutInput.addEventListener('click', (e) => e.stopPropagation());
+    D.nlmTakeoutInput.addEventListener('change', () => {
+      const f = D.nlmTakeoutInput.files && D.nlmTakeoutInput.files[0];
+      if (f) importNlmTakeoutFile(f);
+    });
+    D.nlmTakeoutDrop.addEventListener('click', (e) => {
+      if (nlmTakeoutBusy || e.target.closest('button, input')) return;
+      D.nlmTakeoutInput.click();
+    });
+    D.nlmTakeoutDrop.addEventListener('keydown', (e) => {
+      if (nlmTakeoutBusy || e.target !== D.nlmTakeoutDrop) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); D.nlmTakeoutInput.click(); }
+    });
+    ['dragenter', 'dragover'].forEach((ev) => D.nlmTakeoutDrop.addEventListener(ev, (e) => {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = nlmTakeoutBusy ? 'none' : 'copy';
+      if (!nlmTakeoutBusy) D.nlmTakeoutDrop.classList.add('drag');
+    }));
+    ['dragleave', 'dragend'].forEach((ev) => D.nlmTakeoutDrop.addEventListener(ev, (e) => {
+      if (!D.nlmTakeoutDrop.contains(e.relatedTarget)) D.nlmTakeoutDrop.classList.remove('drag');
+    }));
+    D.nlmTakeoutDrop.addEventListener('drop', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      D.nlmTakeoutDrop.classList.remove('drag');
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) importNlmTakeoutFile(f);
+    });
 
     // results
     D.resRetryWrongBtn.addEventListener('click', retryWrong);

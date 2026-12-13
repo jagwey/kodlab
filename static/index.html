@@ -1086,6 +1086,28 @@
         </div>
       </header>
       <div class="modal-body">
+        <div class="provider-card nlm-takeout-card">
+          <div class="provider-card-head">
+            <strong><svg class="icon"><use href="#i-zip"/></svg>Kişisel NotebookLM · Google Takeout (.zip)</strong>
+            <span class="tag tag-violet">Kişisel Gmail · Önerilen</span>
+          </div>
+          <p class="muted small">Kişisel notebooklm.google.com hesabındaki tüm defterleri tek seferde içeri almak için Takeout'tan NotebookLM <code>.zip</code> arşivini indirip buraya sürükle (150 MB'a kadar otomatik sıkıştırılır).</p>
+          <div class="nlm-takeout-links">
+            <a class="btn btn-sm btn-ghost" href="https://notebooklm.google.com" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-link"/></svg>NotebookLM'i Aç</a>
+            <a class="btn btn-sm btn-ghost" href="https://takeout.google.com/settings/takeout/custom/notebooklm" target="_blank" rel="noopener noreferrer"><svg class="icon"><use href="#i-download"/></svg>Google Takeout'tan İndir</a>
+          </div>
+          <div id="nlmTakeoutDrop" class="drop-zone nlm-takeout-drop" tabindex="0" role="button" aria-label="NotebookLM Takeout .zip arşivini seç veya sürükle bırak">
+            <svg class="icon icon-lg"><use href="#i-upload"/></svg>
+            <div class="nlm-takeout-drop-text">
+              <strong>Takeout <code>.zip</code> dosyasını buraya bırak</strong>
+              <span id="nlmTakeoutStatus" class="muted small" aria-live="polite"></span>
+            </div>
+            <button id="nlmTakeoutBtn" class="btn btn-secondary btn-sm" type="button"><svg class="icon"><use href="#i-zip"/></svg>Arşiv Seç</button>
+            <input id="nlmTakeoutInput" type="file" accept=".zip,application/zip" hidden>
+          </div>
+          <div id="nlmTakeoutError" class="callout callout-error" hidden></div>
+        </div>
+
         <div class="provider-card nlm-cloud-card">
           <div class="provider-card-head">
             <strong><svg class="icon"><use href="#i-cloud"/></svg>Bulut Defterleri (NotebookLM API)</strong>

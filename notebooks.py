@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import io
 import ipaddress
 import json
 import os
@@ -22,9 +23,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
+import zlib
 from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
 import credentials
@@ -47,6 +50,25 @@ SIMPLE_ID_RE = re.compile(r"^[A-Za-z0-9._\-]{1,160}$")
 
 DISCOVERY_ENGINE_BASE = "https://global-discoveryengine.googleapis.com/v1alpha"
 VALID_SOURCE_KINDS = ("text", "file", "url", "notebooklm")
+
+TAKEOUT_MAX_FILES = 200
+TAKEOUT_MAX_TOTAL_BYTES = 200 * 1024 * 1024
+TAKEOUT_MAX_ZIP_ENTRIES = 10_000
+_TAKEOUT_ZIP_EXC = (
+    zipfile.BadZipFile,
+    zipfile.LargeZipFile,
+    RuntimeError,
+    zlib.error,
+    EOFError,
+    NotImplementedError,
+    OSError,
+)
+_TAKEOUT_EXTRACT_EXTS = frozenset({
+    ".md", ".txt", ".html", ".htm", ".pdf", ".docx", ".pptx", ".odt", ".odp", ".py", ".csv",
+})
+_TAKEOUT_TEXT_KEYS = ("content", "text", "body", "summary", "markdown")
+_TAKEOUT_TITLE_KEYS = ("title", "name", "heading", "displayName")
+_TAKEOUT_LIST_KEYS = ("notes", "items", "entries", "sources", "sections", "paragraphs", "note")
 
 NOTEBOOKLM_SETUP_STEPS = [
     "Google Cloud Console'da NotebookLM Enterprise (Discovery Engine) API'sini etkinleştir.",
@@ -1210,24 +1232,46 @@ def import_bundle_notebook(notebooks_dir: Path, raw_nb: Any) -> dict[str, Any]:
 
 def _cloud_http_error(status: int, raw: bytes) -> str:
     detail = ""
+    api_status = ""
     try:
         payload = json.loads(raw.decode("utf-8", errors="replace"))
         if isinstance(payload, dict):
             err = payload.get("error")
             if isinstance(err, dict):
                 detail = str(err.get("message") or "")
+                api_status = str(err.get("status") or "")
             elif isinstance(err, str):
                 detail = err
     except (json.JSONDecodeError, ValueError):
         detail = raw.decode("utf-8", errors="replace").strip()[:220]
+    if api_status and api_status.lower() not in detail.lower():
+        detail = f"{api_status}: {detail}".strip(": ")
     if status == 401:
         return "Google Cloud OAuth belirteci geçersiz veya süresi dolmuş. Yeniden giriş yap."
     if status == 403:
-        return (f"Bu projede NotebookLM Enterprise (Discovery Engine) erişim izni yok."
+        return (f"Bu projede NotebookLM Enterprise (Discovery Engine) erişim izni yok (HTTP 403)."
                 f"{(' (' + detail[:160] + ')') if detail else ''}")
     if status == 404:
-        return "Proje veya NotebookLM Enterprise uç noktası bulunamadı. Proje kimliğini kontrol et."
-    return f"NotebookLM Enterprise API hatası (HTTP {status}). {detail[:200]}".strip()
+        return (f"Proje veya Discovery Engine uç noktası bulunamadı. Proje kimliğini kontrol et."
+                f"{(' (' + detail[:160] + ')') if detail else ''}")
+    return f"Discovery Engine API hatası (HTTP {status}). {detail[:200]}".strip()
+
+
+def _is_enterprise_blocked_error(err_text: str) -> bool:
+    low = (err_text or "").lower()
+    if not low:
+        return False
+    return any(
+        needle in low
+        for needle in (
+            "403",
+            "permission_denied",
+            "service_disabled",
+            "api has not been used",
+            "enterprise",
+            "erişim izni yok",
+        )
+    )
 
 
 def _cloud_get_json(url: str, token: str, project: str | None) -> tuple[dict[str, Any] | None, str | None]:
@@ -1269,47 +1313,75 @@ def _cloud_get_json(url: str, token: str, project: str | None) -> tuple[dict[str
 def list_cloud_notebooks() -> dict[str, Any]:
     """Query Google NotebookLM Enterprise Discovery Engine if credentials are configured."""
     token, project, _source = credentials.get_gcloud_token_and_project()
-    if not project and not token:
+    account = credentials.get_gcloud_account() or ""
+    gcloud_ok = credentials.gcloud_available()
+
+    def _base(
+        *,
+        connected: bool,
+        proj: str,
+        items: list[dict[str, Any]],
+        reason: str,
+        enterprise_blocked: bool = False,
+    ) -> dict[str, Any]:
         return {
             "ok": True,
-            "connected": False,
-            "project": "",
-            "notebooks": [],
-            "reason": "Google Cloud proje kimliği ve OAuth erişim belirteci yapılandırılmamış.",
-            "setup_steps": list(NOTEBOOKLM_SETUP_STEPS),
-        }
-    if not project:
-        return {
-            "ok": True,
-            "connected": False,
-            "project": "",
-            "notebooks": [],
-            "reason": "Google Cloud proje kimliği (google_cloud_project) tanımlı değil.",
-            "setup_steps": list(NOTEBOOKLM_SETUP_STEPS),
-        }
-    if not token:
-        return {
-            "ok": True,
-            "connected": False,
-            "project": project,
-            "notebooks": [],
-            "reason": "OAuth erişim belirteci bulunamadı (gcloud oturumu kapalı ve belirteç kayıtlı değil).",
+            "connected": connected,
+            "project": proj,
+            "account": account,
+            "gcloud_available": gcloud_ok,
+            "enterprise_blocked": enterprise_blocked,
+            "notebooks": items,
+            "reason": reason,
             "setup_steps": list(NOTEBOOKLM_SETUP_STEPS),
         }
 
-    url = f"{DISCOVERY_ENGINE_BASE}/projects/{urllib.parse.quote(project, safe='')}/locations/global/notebooks"
+    if not project and not token:
+        return _base(
+            connected=False,
+            proj="",
+            items=[],
+            reason="Google Cloud proje kimliği ve OAuth erişim belirteci yapılandırılmamış.",
+        )
+    if not project:
+        return _base(
+            connected=False,
+            proj="",
+            items=[],
+            reason="Google Cloud proje kimliği (google_cloud_project) tanımlı değil.",
+        )
+    if not token:
+        return _base(
+            connected=False,
+            proj=project,
+            items=[],
+            reason="OAuth erişim belirteci bulunamadı (gcloud oturumu kapalı ve belirteç kayıtlı değil).",
+        )
+
+    url = f"{DISCOVERY_ENGINE_BASE}/projects/{urllib.parse.quote(project, safe='')}/locations/global/notebooks:listRecentlyViewed"
     data, err = _cloud_get_json(url, token, project)
     if err or data is None:
-        return {
-            "ok": True,
-            "connected": False,
-            "project": project,
-            "notebooks": [],
-            "reason": err or "NotebookLM Enterprise listesi alınamadı.",
-            "setup_steps": list(NOTEBOOKLM_SETUP_STEPS),
-        }
+        if _is_enterprise_blocked_error(err or ""):
+            reason = (
+                f"Google hesabın ({account or 'bağlı hesap'} · {project}) bağlı ancak bu projede "
+                f"ücretli NotebookLM Enterprise API etkin değil. Kişisel notebooklm.google.com "
+                f"defterlerin için yukarıdaki Google Takeout (.zip) içe aktarıcısını kullan."
+            )
+            return _base(
+                connected=False,
+                proj=project,
+                items=[],
+                reason=reason,
+                enterprise_blocked=True,
+            )
+        return _base(
+            connected=False,
+            proj=project,
+            items=[],
+            reason=err or "NotebookLM Enterprise listesi alınamadı.",
+        )
 
-    raw_nbs = data.get("notebooks") or []
+    raw_nbs = data.get("recentlyViewedNotebooks") or data.get("notebooks") or []
     items: list[dict[str, Any]] = []
     for item in raw_nbs:
         if not isinstance(item, dict):
@@ -1326,14 +1398,12 @@ def list_cloud_notebooks() -> dict[str, Any]:
             "source_count": len(sources),
             "updated_at": str(meta.get("updateTime") or item.get("updateTime") or ""),
         })
-    return {
-        "ok": True,
-        "connected": True,
-        "project": project,
-        "notebooks": items,
-        "reason": "",
-        "setup_steps": list(NOTEBOOKLM_SETUP_STEPS),
-    }
+    return _base(
+        connected=True,
+        proj=project,
+        items=items,
+        reason="",
+    )
 
 
 def _format_cloud_sources(cloud_data: dict[str, Any], cloud_name: str) -> list[tuple[str, str]]:
@@ -1449,3 +1519,256 @@ def import_notebooklm(notebooks_dir: Path, body: dict[str, Any]) -> dict[str, An
             return notebook_public_view(raw_nb)
 
     raise NotebookError(400, "İçe aktarmak için 'exported_text' veya 'cloud_notebook_name' gerekli.")
+
+
+# --------------------------------------------------------------------------- Google Takeout ZIP importer
+
+def _read_zip_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo, max_bytes: int) -> bytes:
+    """Safely read a single ZIP entry with encryption and decompressed size guards."""
+    if info.flag_bits & 0x1:
+        raise NotebookError(400, "ZIP arşivi şifreli olduğu için okunamıyor.", code="file_encrypted")
+    if max_bytes <= 0:
+        raise NotebookError(400, "Arşiv açılmış boyut sınırını (200 MB) aşıyor.", code="archive_too_large")
+    out = bytearray()
+    try:
+        with zf.open(info, "r") as fp:
+            while True:
+                chunk = fp.read(65536)
+                if not chunk:
+                    break
+                out.extend(chunk)
+                if len(out) > max_bytes:
+                    raise NotebookError(
+                        400,
+                        "Arşiv açılmış boyut sınırını (200 MB) aşıyor.",
+                        code="archive_too_large",
+                    )
+    except NotebookError:
+        raise
+    except _TAKEOUT_ZIP_EXC as exc:
+        msg_low = str(exc).lower()
+        if "encrypted" in msg_low or "password" in msg_low:
+            raise NotebookError(400, "ZIP arşivi şifreli olduğu için okunamıyor.", code="file_encrypted") from exc
+        raise NotebookError(400, "ZIP arşivi bozuk veya okunamıyor.", code="file_corrupt") from exc
+    return bytes(out)
+
+
+def _extract_takeout_json_blocks(obj: Any, depth: int = 0) -> list[str]:
+    if depth > 6:
+        return []
+    if isinstance(obj, list):
+        blocks: list[str] = []
+        for item in obj:
+            if isinstance(item, str):
+                cleaned = item.strip()
+                if cleaned:
+                    blocks.append(cleaned)
+            elif isinstance(item, (dict, list)):
+                blocks.extend(_extract_takeout_json_blocks(item, depth + 1))
+        return blocks
+
+    if not isinstance(obj, dict):
+        return []
+
+    title = ""
+    for key in _TAKEOUT_TITLE_KEYS:
+        val = obj.get(key)
+        if isinstance(val, str) and val.strip():
+            title = val.strip()
+            break
+
+    body_parts: list[str] = []
+    for key in _TAKEOUT_TEXT_KEYS:
+        val = obj.get(key)
+        if isinstance(val, str):
+            cleaned = val.strip()
+            if cleaned:
+                body_parts.append(cleaned)
+        elif isinstance(val, (dict, list)):
+            body_parts.extend(_extract_takeout_json_blocks(val, depth + 1))
+
+    child_parts: list[str] = []
+    for key in _TAKEOUT_LIST_KEYS:
+        val = obj.get(key)
+        if isinstance(val, str):
+            cleaned = val.strip()
+            if cleaned:
+                body_parts.append(cleaned)
+        elif isinstance(val, (dict, list)):
+            child_parts.extend(_extract_takeout_json_blocks(val, depth + 1))
+
+    if not body_parts and not child_parts:
+        return []
+
+    pieces: list[str] = []
+    if title:
+        prefix = "#" if depth == 0 else "##"
+        pieces.append(f"{prefix} {title}")
+    pieces.extend(body_parts)
+    pieces.extend(child_parts)
+    return ["\n\n".join(pieces)]
+
+
+def _takeout_json_to_markdown(raw_bytes: bytes) -> str | None:
+    try:
+        decoded = raw_bytes.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        try:
+            decoded = raw_bytes.decode("utf-8", errors="strict")
+        except UnicodeDecodeError:
+            return None
+    try:
+        data = json.loads(decoded)
+    except (json.JSONDecodeError, ValueError):
+        return None
+    blocks = _extract_takeout_json_blocks(data, depth=0)
+    if not blocks:
+        return None
+    rendered = "\n\n".join(b for b in blocks if b.strip()).strip()
+    return rendered or None
+
+
+def _takeout_group_name(dir_parts: list[str], default_title: str) -> str:
+    for idx, part in enumerate(dir_parts):
+        if part.lower() == "notebooklm":
+            if idx + 1 < len(dir_parts):
+                return dir_parts[idx + 1]
+            return default_title
+    if dir_parts:
+        return dir_parts[0]
+    return default_title
+
+
+def import_notebooklm_takeout_zip(
+    notebooks_dir: Path,
+    raw_bytes: bytes,
+    extract_fn: Callable[[bytes, str], Any],
+    filename: str = "takeout.zip",
+) -> dict[str, Any]:
+    """Bulk-import Google Takeout NotebookLM .zip archives into Study Notebooks."""
+    if not raw_bytes:
+        raise NotebookError(400, "Yüklenen ZIP arşivi boş.", code="file_corrupt")
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(raw_bytes))
+    except _TAKEOUT_ZIP_EXC as exc:
+        msg_low = str(exc).lower()
+        if "encrypted" in msg_low or "password" in msg_low:
+            raise NotebookError(400, "ZIP arşivi şifreli olduğu için okunamıyor.", code="file_encrypted") from exc
+        raise NotebookError(400, "Geçerli bir ZIP arşivi değil veya dosya bozuk.", code="file_corrupt") from exc
+
+    stem = Path((filename or "").replace("\\", "/")).stem.strip()
+    default_title = stem if (stem and not stem.startswith(".")) else "NotebookLM Takeout"
+
+    groups: dict[str, list[tuple[str, str]]] = {}
+    skipped = 0
+    readable_count = 0
+    total_uncompressed = 0
+    saw_encrypted = False
+
+    with zf:
+        infos = zf.infolist()
+        if len(infos) > TAKEOUT_MAX_ZIP_ENTRIES:
+            raise NotebookError(400, "Arşiv izin verilen dosya sayısı sınırını aşıyor.", code="archive_too_large")
+
+        for info in infos:
+            norm_name = (info.filename or "").replace("\\", "/")
+            if info.is_dir() or not norm_name or norm_name.endswith("/"):
+                continue
+            if norm_name.startswith("/") or re.match(r"^[A-Za-z]:", norm_name):
+                continue
+            posix_path = PurePosixPath(norm_name)
+            parts = [p for p in posix_path.parts if p not in ("", ".")]
+            if not parts or ".." in parts:
+                continue
+            if any(p == "__MACOSX" or p.startswith(".") for p in parts):
+                continue
+            basename = parts[-1]
+            lower_base = basename.lower()
+            if lower_base in (".ds_store", "archive_browser.html") or basename.startswith("._"):
+                if lower_base == "archive_browser.html":
+                    skipped += 1
+                continue
+
+            ext = posix_path.suffix.lower()
+            if ext != ".json" and ext not in _TAKEOUT_EXTRACT_EXTS:
+                if info.flag_bits & 0x1:
+                    saw_encrypted = True
+                skipped += 1
+                continue
+
+            if readable_count >= TAKEOUT_MAX_FILES:
+                raise NotebookError(
+                    400,
+                    f"Arşiv en fazla {TAKEOUT_MAX_FILES} okunabilir dosya içerebilir.",
+                    code="archive_too_large",
+                )
+
+            remaining = TAKEOUT_MAX_TOTAL_BYTES - total_uncompressed
+            member_bytes = _read_zip_member(zf, info, remaining)
+            total_uncompressed += len(member_bytes)
+            readable_count += 1
+
+            text: str | None = None
+            if ext == ".json":
+                text = _takeout_json_to_markdown(member_bytes)
+            else:
+                extracted = extract_fn(member_bytes, basename)
+                if isinstance(extracted, tuple):
+                    extracted = extracted[0] if extracted else None
+                if isinstance(extracted, str):
+                    text = extracted.strip() or None
+
+            if not text:
+                skipped += 1
+                continue
+
+            text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+            if not text:
+                skipped += 1
+                continue
+            if len(text) > MAX_SOURCE_TEXT_CHARS:
+                text = text[:MAX_SOURCE_TEXT_CHARS]
+
+            group_key = _takeout_group_name(parts[:-1], default_title)
+            clean_group = re.sub(r"\s+", " ", group_key).strip()[:160] or default_title
+            groups.setdefault(clean_group, []).append((basename[:160], text))
+
+    if not groups:
+        if saw_encrypted:
+            raise NotebookError(400, "ZIP arşivi şifreli olduğu için okunamıyor.", code="file_encrypted")
+        raise NotebookError(
+            400,
+            "Arşiv içinde içe aktarılacak NotebookLM notu veya belgesi bulunamadı.",
+            code="file_corrupt",
+        )
+
+    created_summaries: list[dict[str, Any]] = []
+    for nb_title, source_items in groups.items():
+        created = create_notebook(
+            notebooks_dir,
+            nb_title,
+            description="Google NotebookLM Takeout'tan içe aktarıldı",
+        )
+        now = _now_iso()
+        with _nb_lock:
+            raw_nb = _load_raw_unlocked(notebooks_dir, created["id"])
+            for src_name, src_text in source_items:
+                raw_nb["sources"].append({
+                    "id": f"src_{secrets.token_hex(4)}",
+                    "name": src_name,
+                    "kind": "notebooklm",
+                    "text": src_text,
+                    "chars": len(src_text),
+                    "preview": _make_preview(src_text),
+                    "added_at": now,
+                })
+            raw_nb["updated_at"] = now
+            _save_raw_unlocked(notebooks_dir, raw_nb)
+            created_summaries.append(notebook_summary(raw_nb))
+
+    return {
+        "ok": True,
+        "imported_count": len(created_summaries),
+        "skipped_count": skipped,
+        "notebooks": created_summaries,
+    }
