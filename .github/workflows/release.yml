@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Yayınlanacak sürüm etiketi (örn. v3.2.0)'
+        description: 'Yayınlanacak sürüm etiketi (örn. v3.3.0)'
         required: false
-        default: 'v3.2.0'
+        default: 'v3.3.0'
         type: string
 
 permissions:
@@ -181,8 +181,8 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ github.event_name == 'workflow_dispatch' && (inputs.tag || 'v3.2.0') || github.ref_name }}
-          name: Lunax Note ${{ github.event_name == 'workflow_dispatch' && (inputs.tag || 'v3.2.0') || github.ref_name }}
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && (inputs.tag || 'v3.3.0') || github.ref_name }}
+          name: Lunax Note ${{ github.event_name == 'workflow_dispatch' && (inputs.tag || 'v3.3.0') || github.ref_name }}
           files: release-assets/*
           generate_release_notes: true
           fail_on_unmatched_files: true

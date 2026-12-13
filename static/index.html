@@ -318,6 +318,8 @@
           <button id="backToStudioBtn" class="btn btn-sm btn-ghost" type="button" title="Stüdyoya dön"><svg class="icon"><use href="#i-left"/></svg>Stüdyo</button>
           <h1 id="playerPackTitle" class="player-title"></h1>
           <span id="playerQBadge" class="tag mono">Soru 0 / 0</span>
+          <span id="playerSessionBadge" class="tag tag-amber player-session-badge" hidden><svg class="icon"><use href="#i-target"/></svg><span id="playerSessionText">Seçili sorular</span></span>
+          <button id="playerFullPackBtn" class="btn btn-sm btn-ghost" type="button" hidden title="Paketin tüm sorularına dön"><svg class="icon"><use href="#i-layers"/></svg>Tüm Pakete Dön</button>
           <span class="bar-spacer"></span>
           <button id="flagBtn" class="btn btn-sm btn-ghost flag-btn" type="button" aria-pressed="false" title="Soruyu daha sonra tekrar bakmak için işaretle">
             <svg class="icon"><use href="#i-flag"/></svg><span class="lbl">Sonra Bak</span>
@@ -544,6 +546,7 @@
           </div>
           <div class="results-actions">
             <button id="resRetryWrongBtn" class="btn btn-primary" type="button"><svg class="icon"><use href="#i-target"/></svg>Sadece Yanlışları Tekrar Çöz</button>
+            <button id="resRetryFlaggedBtn" class="btn btn-secondary" type="button" disabled><svg class="icon"><use href="#i-flag"/></svg>İşaretlileri Çöz (0)</button>
             <button id="resAiWeakBtn" class="btn btn-secondary" type="button"><svg class="icon"><use href="#i-spark"/></svg>Yanlış Konulardan AI Test Üret</button>
             <button id="resRestartBtn" class="btn btn-ghost" type="button"><svg class="icon"><use href="#i-reset"/></svg>Baştan Çöz</button>
             <button id="resStudioBtn" class="btn btn-ghost" type="button"><svg class="icon"><use href="#i-grid"/></svg>Stüdyoya Dön</button>
@@ -764,6 +767,7 @@
                   </label>
                   <button id="nbFcGenBtn" class="btn btn-primary btn-sm" type="button"><svg class="icon"><use href="#i-spark"/></svg>Flashcard Üret</button>
                   <div id="nbFcFilters" class="chip-group fc-filter-chips" role="tablist" aria-label="Kart filtresi">
+                    <button class="chip" type="button" role="tab" data-fc-filter="due" aria-checked="false">Bugün</button>
                     <button class="chip" type="button" role="tab" data-fc-filter="all" aria-checked="true">Tümü</button>
                     <button class="chip" type="button" role="tab" data-fc-filter="pending" aria-checked="false">Bekleyenler</button>
                     <button class="chip" type="button" role="tab" data-fc-filter="hard" aria-checked="false">Zorlar</button>
@@ -796,12 +800,16 @@
                   <div class="fc-done-actions">
                     <button id="nbFcRestartBtn" class="btn btn-primary" type="button"><svg class="icon"><use href="#i-refresh"/></svg>Baştan başla</button>
                     <button id="nbFcHardOnlyBtn" class="btn btn-outline-danger" type="button" hidden><svg class="icon"><use href="#i-reset"/></svg>Yalnız zor kartlar</button>
+                    <button id="nbFcDueBtn" class="btn btn-secondary" type="button" hidden><svg class="icon"><use href="#i-clock"/></svg><span id="nbFcDueBtnText">Bugün Vadesi Gelenler (0)</span></button>
+                    <button id="nbFcResetSrsBtn" class="btn btn-ghost" type="button"><svg class="icon"><use href="#i-reset"/></svg>SRS Sıfırla</button>
                   </div>
                 </div>
                 <div id="nbFcDeck" class="fc-deck" hidden>
                   <div class="fc-meta-row">
                     <span id="nbFcTopic" class="tag tag-violet"></span>
                     <span id="nbFcStatusTag" class="tag"></span>
+                    <span id="nbFcBoxTag" class="tag tag-violet mono fc-box-tag" title="Leitner kutusu">Kutu 1/5</span>
+                    <span id="nbFcDueTag" class="tag tag-muted fc-due-tag" title="Sonraki tekrar"><svg class="icon"><use href="#i-clock"/></svg><span id="nbFcDueText">Bugün</span></span>
                     <span class="bar-spacer"></span>
                     <span id="nbFcCounter" class="mono small muted">1 / 1</span>
                   </div>
@@ -909,9 +917,17 @@
             </div>
             <p id="analyticsWeakDesc" class="muted small">İsabet oranı düşük veya yarım kalan konular burada toplanır.</p>
             <div id="analyticsWeakTags" class="analytics-weak-tags"></div>
-            <button id="analyticsRemedialBtn" class="btn btn-primary" type="button">
-              <svg class="icon"><use href="#i-spark"/></svg>Zayıf Konulardan Telafi Testi Hazırla
-            </button>
+            <div class="analytics-weak-actions">
+              <button id="analyticsPracticeWeakBtn" class="btn btn-primary" type="button" hidden>
+                <svg class="icon"><use href="#i-target"/></svg>Zayıf Soruları Hemen Çöz
+              </button>
+              <button id="analyticsRemedialBtn" class="btn btn-secondary" type="button">
+                <svg class="icon"><use href="#i-spark"/></svg>Zayıf Konulardan AI Telafi Üret
+              </button>
+              <button id="analyticsQuickQuizBtn" class="btn btn-primary" type="button" hidden>
+                <svg class="icon"><use href="#i-play"/></svg>Hızlı Python Quiz'i Başlat
+              </button>
+            </div>
           </div>
         </section>
 
@@ -1119,6 +1135,34 @@
     </div>
   </div>
 
+  <!-- ======================= HARİCÎ PAKET · KOD GÜVENLİK ONAYI ======================= -->
+  <div id="importConfirmModal" class="modal-backdrop" hidden>
+    <div class="modal modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="importConfirmTitle" aria-describedby="importConfirmWarn">
+      <header class="modal-head">
+        <h2 id="importConfirmTitle"><svg class="icon accent"><use href="#i-alert"/></svg>Bu paket kod çalıştırıyor</h2>
+        <button class="icon-btn" type="button" data-close="importConfirmModal" aria-label="Kapat"><svg class="icon"><use href="#i-close"/></svg></button>
+      </header>
+      <div class="modal-body import-confirm-body">
+        <p id="importConfirmPackTitle" class="import-confirm-pack"></p>
+        <div class="import-confirm-stats">
+          <span class="tag mono" id="importConfirmTotal">0 soru</span>
+          <span class="tag tag-amber mono" id="importConfirmCode">0 kod sorusu</span>
+          <span class="tag tag-violet mono" id="importConfirmMcq">0 çoktan seçmeli</span>
+        </div>
+        <p id="importConfirmWarn" class="callout callout-error import-confirm-warn">Kod soruları testleri çalıştırırken bu bilgisayarda Python kodu yürütür. Paketi yalnızca güvendiğin birinden aldıysan içe aktar.</p>
+        <div id="importConfirmRiskWrap" class="import-confirm-risk" hidden>
+          <span class="muted small">Dikkat çeken çağrılar:</span>
+          <div id="importConfirmRisky" class="import-confirm-risky"></div>
+        </div>
+      </div>
+      <footer class="modal-foot">
+        <span class="bar-spacer"></span>
+        <button id="importConfirmCancel" class="btn btn-ghost" type="button" autofocus>İptal</button>
+        <button id="importConfirmOk" class="btn btn-primary" type="button"><svg class="icon"><use href="#i-check"/></svg>Güveniyorum, İçe Aktar</button>
+      </footer>
+    </div>
+  </div>
+
   <!-- ======================= LAN ERİŞİM KODU ======================= -->
   <div id="lanAuthModal" class="modal-backdrop" hidden>
     <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="lanAuthTitle" aria-describedby="lanAuthHelp">
@@ -1163,6 +1207,7 @@
 
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
+  <script src="/static/vendor/qrcode.js" defer></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

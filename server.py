@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import base64
 import binascii
 import errno
@@ -14,6 +15,7 @@ import ipaddress
 import json
 import mimetypes
 import os
+import posixpath
 import re
 import secrets
 import shutil
@@ -43,7 +45,7 @@ import providers  # noqa: E402
 import runner  # noqa: E402
 
 APP_NAME = "Lunax Note"
-APP_VERSION = "3.2.0"
+APP_VERSION = "3.3.0"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 MAX_BODY = 32 * 1024 * 1024
@@ -70,6 +72,10 @@ _ZIP_ALLOWED_EXTS = frozenset({
     ".rs", ".go", ".sql", ".xml",
 })
 _WEEKDAY_TR = ("Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz")
+_BUNDLE_RISKY_NAMES = frozenset({
+    "os", "subprocess", "socket", "urllib", "http", "shutil", "pathlib",
+    "eval", "exec", "__import__", "open",
+})
 
 
 def _is_writable_dir(path: Path) -> bool:
@@ -424,13 +430,34 @@ def compute_analytics() -> dict[str, Any]:
     total_points = 0
     max_points = 0
     topic_map: dict[str, dict[str, int]] = {}
+    pack_by_id: dict[str, dict[str, Any]] = {}
+    topic_pack_stats: dict[str, dict[str, dict[str, int]]] = {}
 
     for pack in raw_packs:
+        pack_id = str(pack.get("id") or "").strip()
+        if pack_id:
+            pack_by_id.setdefault(pack_id, pack)
         for q in pack.get("questions") or []:
             if not isinstance(q, dict):
                 continue
             qid = str(q.get("id") or "").strip()
-            if not qid or qid in seen_qids:
+            if not qid:
+                continue
+            p = qprog.get(qid) if isinstance(qprog.get(qid), dict) else {}
+            is_solved = bool(p.get("passed"))
+            is_attempted = bool(int(p.get("attempts") or 0) > 0 or is_solved)
+            topic = str(q.get("topic") or "Genel").strip() or "Genel"
+            if pack_id:
+                pstats = topic_pack_stats.setdefault(topic, {})
+                prec = pstats.get(pack_id)
+                if prec is None:
+                    prec = {"order": len(pstats), "failed": 0, "unsolved": 0}
+                    pstats[pack_id] = prec
+                if not is_solved:
+                    prec["unsolved"] += 1
+                    if is_attempted:
+                        prec["failed"] += 1
+            if qid in seen_qids:
                 continue
             seen_qids.add(qid)
             total_q += 1
@@ -439,21 +466,28 @@ def compute_analytics() -> dict[str, Any]:
             except (TypeError, ValueError):
                 pts = 0
             max_points += pts
-            p = qprog.get(qid) if isinstance(qprog.get(qid), dict) else {}
-            is_solved = bool(p.get("passed"))
-            is_attempted = bool(int(p.get("attempts") or 0) > 0 or is_solved)
             if is_solved:
                 total_solved += 1
                 total_points += pts
             if is_attempted:
                 total_attempted += 1
-            topic = str(q.get("topic") or "Genel").strip() or "Genel"
             trec = topic_map.setdefault(topic, {"total": 0, "attempted": 0, "solved": 0})
             trec["total"] += 1
             if is_attempted:
                 trec["attempted"] += 1
             if is_solved:
                 trec["solved"] += 1
+
+    def _ranked_topic_packs(tname: str) -> list[str]:
+        pstats = topic_pack_stats.get(tname) or {}
+        ranked = sorted(
+            pstats.items(),
+            key=lambda kv: (
+                0 if kv[1]["failed"] > 0 else (1 if kv[1]["unsolved"] > 0 else 2),
+                kv[1]["order"],
+            ),
+        )
+        return [pid for pid, _ in ranked]
 
     topics: list[dict[str, Any]] = []
     for tname, trec in topic_map.items():
@@ -465,6 +499,7 @@ def compute_analytics() -> dict[str, Any]:
             "attempted": att,
             "solved": sol,
             "accuracy_pct": round(sol / att * 100) if att else None,
+            "pack_ids": _ranked_topic_packs(tname)[:5],
         })
     topics.sort(key=lambda item: (
         0 if item["attempted"] > 0 else 1,
@@ -482,6 +517,33 @@ def compute_analytics() -> dict[str, Any]:
             t for t in topics
             if t["attempted"] > 0 and t["accuracy_pct"] is not None and t["accuracy_pct"] < 100
         ][:5]
+
+    primary_weak_pack_id: str | None = None
+    primary_weak_question_ids: list[str] = []
+    if weak_topics:
+        weakest_topic = weak_topics[0]["topic"]
+        weak_topic_names = {t["topic"] for t in weak_topics}
+        cand_packs = _ranked_topic_packs(weakest_topic)
+        if cand_packs:
+            primary_weak_pack_id = cand_packs[0]
+        if primary_weak_pack_id and primary_weak_pack_id in pack_by_id:
+            seen_pq: set[str] = set()
+            for q in pack_by_id[primary_weak_pack_id].get("questions") or []:
+                if not isinstance(q, dict):
+                    continue
+                qid = str(q.get("id") or "").strip()
+                if not qid or qid in seen_pq:
+                    continue
+                q_topic = str(q.get("topic") or "Genel").strip() or "Genel"
+                if q_topic not in weak_topic_names:
+                    continue
+                p = qprog.get(qid) if isinstance(qprog.get(qid), dict) else {}
+                if bool(p.get("passed")):
+                    continue
+                seen_pq.add(qid)
+                primary_weak_question_ids.append(qid)
+                if len(primary_weak_question_ids) >= 30:
+                    break
 
     fc_total = sum(int(nb.get("flashcard_count") or 0) for nb in nbs)
     fc_mastered = sum(int(nb.get("mastered_count") or 0) for nb in nbs)
@@ -511,6 +573,8 @@ def compute_analytics() -> dict[str, Any]:
         "last_7_days": last_7_days,
         "topics": topics,
         "weak_topics": weak_topics,
+        "primary_weak_pack_id": primary_weak_pack_id,
+        "primary_weak_question_ids": primary_weak_question_ids,
     }
 
 
@@ -651,6 +715,32 @@ def _extract_xml_p_texts(xml_bytes: bytes) -> list[str]:
     return paras
 
 
+def _resolve_pptx_notes_target(rels_bytes: bytes) -> str | None:
+    try:
+        root = ET.fromstring(rels_bytes)
+    except ET.ParseError:
+        return None
+    for elem in root.iter():
+        if _local_tag(elem.tag) != "Relationship":
+            continue
+        if (elem.attrib.get("TargetMode") or "").strip().lower() == "external":
+            continue
+        rel_type = (elem.attrib.get("Type") or "").strip().lower()
+        if not (rel_type.endswith("/notesslide") or "notesslide" in rel_type):
+            continue
+        target = (elem.attrib.get("Target") or "").strip().replace("\\", "/")
+        if not target:
+            continue
+        if target.startswith("/"):
+            resolved = posixpath.normpath(target.lstrip("/"))
+        else:
+            resolved = posixpath.normpath(posixpath.join("ppt/slides", target))
+        if not resolved or resolved.startswith("..") or resolved.startswith("/"):
+            continue
+        return resolved
+    return None
+
+
 def _extract_pptx(
     raw: bytes,
     _budget: list[int] | None = None,
@@ -691,7 +781,28 @@ def _extract_pptx(
             if _budget is not None:
                 _budget[0] = max(0, _budget[0] - len(xml_bytes))
             paras = _extract_xml_p_texts(xml_bytes)
-            notes_info = info_by_name.get(f"ppt/notesSlides/notesSlide{slide_num}.xml")
+            notes_info: zipfile.ZipInfo | None = None
+            rels_info = info_by_name.get(f"ppt/slides/_rels/slide{slide_num}.xml.rels")
+            if rels_info is not None:
+                rels_rem = MAX_PPTX_TOTAL_BYTES - pptx_used
+                if _budget is not None:
+                    rels_rem = min(rels_rem, _budget[0])
+                if rels_rem > 0:
+                    try:
+                        rels_bytes = _read_zip_member_capped(zf, rels_info, min(2 * 1024 * 1024, rels_rem))
+                    except _ZipMemberError as exc:
+                        if exc.code == "file_encrypted":
+                            return None, {"error_code": exc.code}, exc.message
+                        rels_bytes = None
+                    if rels_bytes is not None:
+                        pptx_used += len(rels_bytes)
+                        if _budget is not None:
+                            _budget[0] = max(0, _budget[0] - len(rels_bytes))
+                        target_path = _resolve_pptx_notes_target(rels_bytes)
+                        if target_path:
+                            notes_info = info_by_name.get(target_path)
+            if notes_info is None:
+                notes_info = info_by_name.get(f"ppt/notesSlides/notesSlide{slide_num}.xml")
             if notes_info is not None:
                 notes_rem = MAX_PPTX_TOTAL_BYTES - pptx_used
                 if _budget is not None:
@@ -1039,6 +1150,58 @@ def extract_text(filename: str, raw: bytes) -> tuple[str | None, str | None]:
     """Returns (text, error)."""
     text, _meta, err = extract_text_with_meta(filename, raw)
     return text, err
+
+
+def _question_has_executable_tests(q: dict[str, Any]) -> bool:
+    tests = q.get("tests")
+    if not isinstance(tests, list):
+        return False
+    return any(
+        isinstance(t, dict) and isinstance(t.get("code"), str) and bool(t["code"].strip())
+        for t in tests
+    )
+
+
+def _scan_pack_risky_calls(questions: list[dict[str, Any]]) -> list[str]:
+    found: set[str] = set()
+    snippets: list[str] = []
+    for q in questions:
+        if not isinstance(q, dict):
+            continue
+        for key in ("starter_code", "solution_code"):
+            val = q.get(key)
+            if isinstance(val, str) and val.strip():
+                snippets.append(val)
+        tests = q.get("tests")
+        if isinstance(tests, list):
+            for t in tests:
+                if isinstance(t, dict) and isinstance(t.get("code"), str) and t["code"].strip():
+                    snippets.append(t["code"])
+    for src in snippets:
+        try:
+            tree = ast.parse(src)
+        except (SyntaxError, ValueError):
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    root_mod = (alias.name or "").split(".", 1)[0]
+                    if root_mod in _BUNDLE_RISKY_NAMES:
+                        found.add(root_mod)
+            elif isinstance(node, ast.ImportFrom):
+                root_mod = (node.module or "").split(".", 1)[0]
+                if root_mod in _BUNDLE_RISKY_NAMES:
+                    found.add(root_mod)
+                for alias in node.names:
+                    if alias.name in _BUNDLE_RISKY_NAMES:
+                        found.add(alias.name)
+            elif isinstance(node, ast.Name):
+                if node.id in _BUNDLE_RISKY_NAMES:
+                    found.add(node.id)
+            elif isinstance(node, ast.Attribute):
+                if node.attr in ("eval", "exec", "__import__"):
+                    found.add(node.attr)
+    return sorted(found)
 
 
 def preset_list() -> list[dict[str, Any]]:
@@ -1702,14 +1865,16 @@ class KodLabHandler(BaseHTTPRequestHandler):
         self._send_json(res)
 
     def _post_notebook_flashcard_update(self, nb_id: str, fc_id: str, body: dict[str, Any]) -> None:
-        if "confidence" not in body and "mastered" not in body:
-            raise ApiError(400, "'confidence' veya 'mastered' alanı gerekli.")
+        reset_srs = bool(body.get("reset_srs"))
+        if "confidence" not in body and "mastered" not in body and not reset_srs:
+            raise ApiError(400, "'confidence', 'mastered' veya 'reset_srs' alanı gerekli.")
         fc = notebooks.update_flashcard(
             NOTEBOOKS_DIR,
             nb_id,
             fc_id,
             mastered=body.get("mastered"),
             confidence=body.get("confidence"),
+            reset_srs=reset_srs,
         )
         self._send_json({"ok": True, "flashcard": fc})
 
@@ -2061,6 +2226,26 @@ class KodLabHandler(BaseHTTPRequestHandler):
                 raise ApiError(400, "Pakette başlık ('title') ve en az bir soru ('questions') olmalı.")
             mcq_count = sum(1 for q in questions if _question_type(q) == "mcq")
             code_count = len(questions) - mcq_count
+            code_q_count = sum(1 for q in questions if _question_has_executable_tests(q))
+            qs = parse_qs(urlsplit(self.path).query)
+            confirm_raw = ((qs.get("confirm") or [""])[0] or "").strip().lower()
+            confirmed = confirm_raw in ("1", "true", "yes")
+            if code_q_count > 0 and not confirmed:
+                risky_calls = _scan_pack_risky_calls(questions)
+                self._send_json({
+                    "ok": True,
+                    "needs_confirmation": True,
+                    "kind": "pack",
+                    "preview": {
+                        "title": title,
+                        "question_count": len(questions),
+                        "code_question_count": code_q_count,
+                        "mcq_question_count": mcq_count,
+                        "risky_calls": risky_calls,
+                    },
+                    "warnings": [{"code": "runs_code", "count": code_q_count}],
+                })
+                return
             ts = int(time.time())
             base_id = f"custom_imp_{ts}_{providers._slugify(title)}"
             with _packs_lock:

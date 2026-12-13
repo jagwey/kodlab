@@ -8,6 +8,18 @@ Lunax Note; ders notlarınızı, PDF'lerinizi, web bağlantılarınızı ve Goog
 
 ---
 
+## v3.3.0 Akıllı Tekrar (SRS), Telafi Akışı, Güvenli Paket İçe Aktarma & Çevrimdışı QR
+
+Öğrenme döngüsünü kapatan aralıklı tekrar (Leitner), hedef odaklı telafi oturumları, haricî paket güvenlik kapısı ve çevrimdışı LAN QR eşleştirme eklendi:
+
+- **Leitner / SRS 5 Kutulu Bilgi Kartları:** Kartlar 5 kutulu aralıklı tekrar zamanlamasıyla (`box`, `reviews`, `due_at`, `reset_srs`) yönetilir; **Bugün (`due`)** filtresi ve defter kartlarında vadesi gelen kart sayacı (`due_count`) eklendi.
+- **"İşaretlileri Çöz" Kısmi Oturum Modu:** Sınav paket kartından ve sonuç ekranından (`#resRetryFlaggedBtn`) yalnızca işaretlenmiş soruları içeren odaklanmış kısmi oturum başlatılabilir.
+- **Analiz → Zayıf Konu Telafisi:** Analiz görünümünden tek tıkla **"Zayıf Soruları Hemen Çöz"** (`#analyticsPracticeWeakBtn`, `primary_weak_pack_id` / `primary_weak_question_ids`) ve zayıf konulara göre önceden doldurulmuş otomatik taslaklı AI telafi testi oluşturma akışı eklendi.
+- **Haricî `.lunax.zip` Kod Güvenlik Onayı & AST Risk Taraması:** Çalıştırılabilir kod soruları barındıran haricî `.lunax.zip` paketleri içe aktarılmadan önce bilgilendirici AST risk taramasından (`risky_calls`, `runs_code`) geçer ve kullanıcı onayı (`#importConfirmModal`, `?confirm=1`) olmadan kaydedilmez.
+- **Çevrimdışı LAN QR Kod Eşleştirme:** Haricî CDN gerektirmeyen MIT lisanslı `static/vendor/qrcode.js` ile LAN paylaşım bağlantısı SVG QR kod olarak yerel üretilir.
+- **AI Sağlayıcı & Doğrulama Kapısı:** `agy` CLI öncelik sırası ve `--model` / `--disable-slash-commands` bayrak desteği eklendi; LLM kod sorularında `starter_code`'un kendisinin testten geçmesini reddeden negatif doğrulama, `ast.Assert` denetimi ve `question_mode` doğrulama kapısı getirildi.
+- **PPTX Konuşmacı Notları & `gcloud` Önbellek:** Sunum ayrıştırıcısı `_rels` ilişkileri üzerinden slayt konuşmacı notlarını (`notesSlides`) da çıkarır; `gcloud` kimlik/durum sorguları 30 sn önbelleklenerek arayüz yanıt süresi hızlandırıldı.
+
 ## v3.2.0 Derin Güvenlik, Masaüstü Native & UX İyileştirmeleri
 
 İki ajanlı derin hata ayıklama ve mimari inceleme turu sonucunda tüm platformlarda güvenlik, kararlılık ve ergonomi sertleştirildi:
@@ -70,13 +82,13 @@ Hazır paketleri [GitHub Releases](https://github.com/jagwey/kodlab/releases) sa
 
 | Platform | Paket | Özellik |
 | --- | --- | --- |
-| **Fedora Linux** *(Öncelikli)* | `lunax-note-3.2.0-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`lunax-note`), native dosya kaydetme diyaloğu, `Adw.ToastOverlay`, `/usr/bin/lunax-note-server`, `systemd --user` servisi ve opsiyonel `ghostscript` PDF sıkıştırma desteği |
+| **Fedora Linux** *(Öncelikli)* | `lunax-note-3.3.0-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`lunax-note`), native dosya kaydetme diyaloğu, `Adw.ToastOverlay`, `/usr/bin/lunax-note-server`, `systemd --user` servisi ve opsiyonel `ghostscript` PDF sıkıştırma desteği |
 | **Windows 10/11** | `LunaxNote-Windows-x64.exe` | Tek dosyalık taşınabilir uygulama (WebView2 yerel pencere + frozen Python arka ucu + indirme desteği) |
 | **Android** | `LunaxNote-Android.apk` | Çevrimdışı 12 soruluk Python Quiz + Flashcard, telefondan Gemini/Claude API ile test/kart üretimi ve aynı Wi-Fi'dan PC Lunax Note (`--lan`) bağlantısı |
 
 ### Fedora `.rpm` Kurulumu (Önerilen)
 ```bash
-sudo dnf install ./lunax-note-3.2.0-1.fc*.noarch.rpm
+sudo dnf install ./lunax-note-3.3.0-1.fc*.noarch.rpm
 lunax-note
 ```
 
@@ -94,10 +106,10 @@ bash packaging/fedora/build_rpm.sh   # Yerel .noarch.rpm paketi üret (dist/ alt
 
 | Dosya / Dizin | Sorumluluk |
 | --- | --- |
-| `server.py` | Yerel/LAN HTTP API (`3.2.0`), gzip/ZIP+Ghostscript sıkıştırma, dayanıklı `.pptx`/`.docx`/`.odt`/`.odp`/`.zip` ayrıştırıcı, `.lunax.zip` dışa/içe aktarma, `/api/analytics` + idempotent Pomodoro, `Host` + port-sıkı `Origin` + dinamik `lan_ips` + `--lan` token |
-| `providers.py` | Çoklu CLI (`claude`, `gemini`, `codex`, `agy`, özel) + HTTPS API (`gemini_api`, `claude_api`) + otomatik failover |
-| `credentials.py` | `0600` izinli yerel anahtar/GCP/OAuth deposu |
-| `notebooks.py` | NotebookLM tarzı çalışma defterleri, URL kazıyıcı, rehber/flashcard/sohbet + Google Discovery Engine API |
+| `server.py` | Yerel/LAN HTTP API (`3.3.0`), gzip/ZIP+Ghostscript sıkıştırma, dayanıklı `.pptx` (`_rels` konuşmacı notlu)/`.docx`/`.odt`/`.odp`/`.zip` ayrıştırıcı, AST risk taramalı `.lunax.zip` dışa/içe aktarma, `/api/analytics` (zayıf soru odakları) + idempotent Pomodoro, `Host` + port-sıkı `Origin` + dinamik `lan_ips` + `--lan` token |
+| `providers.py` | Çoklu CLI (`agy` öncelikli `--model`/`--disable-slash-commands`, `claude`, `gemini`, `codex`, özel) + HTTPS API (`gemini_api`, `claude_api`) + otomatik failover + negatif `starter_code`/`ast.Assert`/`question_mode` doğrulama kapısı |
+| `credentials.py` | `0600` izinli yerel anahtar/GCP/OAuth deposu (30 sn `gcloud` önbellekli) |
+| `notebooks.py` | NotebookLM tarzı çalışma defterleri, 5 kutulu Leitner/SRS bilgi kartları (`due_count`), URL kazıyıcı (SSRF korumalı), rehber/flashcard/sohbet + Google Discovery Engine API |
 | `runner.py` | İzole alt süreçte Python kod yürütücü ve Türkçe hata biçimlendirici |
 | `seed_exam_packs.py` | 40 yerleşik soruyu (12 MCQ + 28 Kod) doğrulayan tohum betiği |
 | `kodlab_desktop.py` | Fedora yerel GTK4 + Libadwaita + WebKit6 pencere kabuğu |

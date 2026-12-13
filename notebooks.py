@@ -22,7 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable
@@ -39,6 +39,7 @@ MAX_CONTEXT_CHARS = 28_000
 MAX_CHAT_MESSAGES = 100
 PREVIEW_CHARS = 240
 VALID_CONFIDENCE = ("easy", "medium", "hard")
+LEITNER_DAYS: dict[int, int] = {1: 0, 2: 1, 3: 3, 4: 7, 5: 14}
 
 NB_ID_RE = re.compile(r"^[A-Za-z0-9_\-]{1,120}$")
 CLOUD_NAME_RE = re.compile(r"^projects/[A-Za-z0-9._\-]+/locations/[A-Za-z0-9._\-]+/notebooks/[A-Za-z0-9._\-]+$")
@@ -163,6 +164,23 @@ def _public_source(src: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _parse_iso_utc(raw: Any) -> datetime | None:
+    if not isinstance(raw, str):
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def _clean_flashcard(fc: dict[str, Any]) -> dict[str, Any]:
     raw_conf = fc.get("confidence")
     conf: str | None = None
@@ -170,14 +188,50 @@ def _clean_flashcard(fc: dict[str, Any]) -> dict[str, Any]:
         norm = raw_conf.strip().lower()
         if norm in VALID_CONFIDENCE:
             conf = norm
+    mastered = bool(fc.get("mastered"))
+    raw_box = fc.get("box")
+    if isinstance(raw_box, int) and not isinstance(raw_box, bool):
+        box = max(1, min(5, raw_box))
+    elif isinstance(raw_box, str) and raw_box.strip().lstrip("-").isdigit():
+        box = max(1, min(5, int(raw_box.strip())))
+    else:
+        box = 4 if mastered else 1
+    raw_reviews = fc.get("reviews")
+    if isinstance(raw_reviews, int) and not isinstance(raw_reviews, bool):
+        reviews = max(0, raw_reviews)
+    elif isinstance(raw_reviews, str) and raw_reviews.strip().lstrip("-").isdigit():
+        reviews = max(0, int(raw_reviews.strip()))
+    else:
+        reviews = 0
+    raw_due = fc.get("due_at")
+    due_at: str | None = raw_due.strip() if isinstance(raw_due, str) and raw_due.strip() else None
+    raw_last = fc.get("last_reviewed_at")
+    last_reviewed_at: str | None = raw_last.strip() if isinstance(raw_last, str) and raw_last.strip() else None
     return {
         "id": str(fc.get("id") or ""),
         "front": str(fc.get("front") or ""),
         "back": str(fc.get("back") or ""),
         "topic": str(fc.get("topic") or "Genel"),
-        "mastered": bool(fc.get("mastered")),
+        "mastered": mastered,
         "confidence": conf,
+        "box": box,
+        "reviews": reviews,
+        "due_at": due_at,
+        "last_reviewed_at": last_reviewed_at,
     }
+
+
+def _is_flashcard_due(fc: dict[str, Any], now_dt: datetime | None = None) -> bool:
+    cleaned = _clean_flashcard(fc)
+    if cleaned["confidence"] == "hard":
+        return True
+    if cleaned["due_at"] is None:
+        return True
+    due_dt = _parse_iso_utc(cleaned["due_at"])
+    if due_dt is None:
+        return True
+    ref = now_dt if now_dt is not None else datetime.now(timezone.utc)
+    return due_dt <= ref
 
 
 def _clean_chat_msg(msg: dict[str, Any]) -> dict[str, Any]:
@@ -230,6 +284,7 @@ def notebook_summary(nb: dict[str, Any]) -> dict[str, Any]:
     for s in sources:
         c = s.get("chars")
         total_chars += c if isinstance(c, int) else len(str(s.get("text") or ""))
+    now_dt = datetime.now(timezone.utc)
     return {
         "id": str(nb.get("id") or ""),
         "title": str(nb.get("title") or ""),
@@ -238,6 +293,7 @@ def notebook_summary(nb: dict[str, Any]) -> dict[str, Any]:
         "total_chars": total_chars,
         "flashcard_count": len(flashcards),
         "mastered_count": sum(1 for fc in flashcards if fc.get("mastered")),
+        "due_count": sum(1 for fc in flashcards if _is_flashcard_due(fc, now_dt)),
         "has_study_guide": bool(isinstance(sg, dict) and str(sg.get("markdown") or "").strip()),
         "chat_count": len(chat),
         "updated_at": str(nb.get("updated_at") or nb.get("created_at") or ""),
@@ -830,14 +886,18 @@ KAYNAKLAR:
         if not front or not back:
             continue
         topic = str(item.get("topic") or "Genel").strip() or "Genel"
-        valid_cards.append({
+        valid_cards.append(_clean_flashcard({
             "id": f"fc_{secrets.token_hex(4)}",
             "front": front,
             "back": back,
             "topic": topic[:80],
             "mastered": False,
             "confidence": None,
-        })
+            "box": 1,
+            "reviews": 0,
+            "due_at": None,
+            "last_reviewed_at": None,
+        }))
 
     if not valid_cards:
         raise NotebookError(502, "Geçerli bilgi kartı üretilemedi (boş front/back).",
@@ -869,32 +929,60 @@ def update_flashcard(
     fc_id: str,
     mastered: Any = None,
     confidence: Any = None,
+    reset_srs: bool = False,
 ) -> dict[str, Any]:
-    new_conf: str
-    new_mastered: bool
-    if confidence is not None:
-        conf_str = confidence.strip().lower() if isinstance(confidence, str) else ""
-        if conf_str not in VALID_CONFIDENCE:
-            raise NotebookError(400, "'confidence' alanı 'easy', 'medium' veya 'hard' olmalı.")
-        new_conf = conf_str
-        new_mastered = conf_str == "easy"
-    else:
-        if not isinstance(mastered, bool):
-            raise NotebookError(400, "'mastered' alanı true/false veya 'confidence' alanı gerekli.")
-        new_mastered = bool(mastered)
-        new_conf = "easy" if new_mastered else "hard"
+    new_conf: str | None = None
+    if not reset_srs:
+        if confidence is not None:
+            conf_str = confidence.strip().lower() if isinstance(confidence, str) else ""
+            if conf_str not in VALID_CONFIDENCE:
+                raise NotebookError(400, "'confidence' alanı 'easy', 'medium' veya 'hard' olmalı.")
+            new_conf = conf_str
+        else:
+            if not isinstance(mastered, bool):
+                raise NotebookError(400, "'mastered' alanı true/false, 'confidence' veya 'reset_srs' alanı gerekli.")
+            new_conf = "easy" if mastered else "hard"
     with _nb_lock:
         nb = _load_raw_unlocked(notebooks_dir, nb_id)
         target: dict[str, Any] | None = None
+        now_dt = datetime.now(timezone.utc)
+        now_iso = now_dt.isoformat(timespec="seconds")
         for fc in nb.get("flashcards") or []:
             if isinstance(fc, dict) and fc.get("id") == fc_id:
-                fc["mastered"] = new_mastered
-                fc["confidence"] = new_conf
+                if reset_srs:
+                    fc["box"] = 1
+                    fc["reviews"] = 0
+                    fc["due_at"] = None
+                    fc["last_reviewed_at"] = None
+                    fc["confidence"] = None
+                    fc["mastered"] = False
+                else:
+                    prev = _clean_flashcard(fc)
+                    prev_box = prev["box"]
+                    prev_reviews = prev["reviews"]
+                    if new_conf == "hard":
+                        box = 1
+                        due_at = now_iso
+                        new_mastered = False
+                    elif new_conf == "medium":
+                        box = max(2, min(prev_box, 4))
+                        due_at = (now_dt + timedelta(days=LEITNER_DAYS[box])).isoformat(timespec="seconds")
+                        new_mastered = box >= 3
+                    else:  # "easy"
+                        box = min(5, prev_box + 1)
+                        due_at = (now_dt + timedelta(days=LEITNER_DAYS[box])).isoformat(timespec="seconds")
+                        new_mastered = True
+                    fc["box"] = box
+                    fc["reviews"] = prev_reviews + 1
+                    fc["due_at"] = due_at
+                    fc["last_reviewed_at"] = now_iso
+                    fc["confidence"] = new_conf
+                    fc["mastered"] = new_mastered
                 target = _clean_flashcard(fc)
                 break
         if target is None:
             raise NotebookError(404, f"Bilgi kartı bulunamadı: {fc_id}")
-        nb["updated_at"] = _now_iso()
+        nb["updated_at"] = now_iso
         _save_raw_unlocked(notebooks_dir, nb)
     return target
 

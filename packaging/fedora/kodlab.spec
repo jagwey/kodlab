@@ -1,5 +1,5 @@
 Name:           lunax-note
-Version:        3.2.0
+Version:        3.3.0
 Release:        1%{?dist}
 Summary:        Lunax Note — Yerel AI Çalışma Defteri, Test Stüdyosu ve Python IDE
 
@@ -128,6 +128,14 @@ EOF
 %{_userunitdir}/lunax-note.service
 
 %changelog
+* Sun Dec 13 2026 Jagwey <jagwey@users.noreply.github.com> - 3.3.0-1
+- Bilgi Kartları (SRS): 5 kutulu Leitner aralıklı tekrar sistemi, Bugün (due) filtresi ve defter due_count sayacı
+- Kısmi Oturum & Telafi: Paket kartı ve sonuç ekranından "İşaretlileri Çöz", Analiz ekranından tek tıkla "Zayıf Soruları Hemen Çöz" + otomatik taslaklı AI telafi akışı
+- Güvenlik: Haricî .lunax.zip paketleri için kod çalıştırma güvenlik onay modalı ve bilgilendirici AST risk taraması
+- LAN Eşleştirme: Çevrimdışı MIT lisanslı QR kod oluşturucu (static/vendor/qrcode.js) ile tek taramada eşleştirme
+- AI & Sağlayıcılar: agy öncelik sırası ve --model/--disable-slash-commands desteği, negatif starter_code + ast.Assert + question_mode LLM doğrulama kapısı
+- Ayrıştırıcı & Performans: PPTX _rels üzerinden konuşmacı notu çıkarımı ve gcloud token/durum için 30 sn önbellek
+
 * Sun Dec 13 2026 Jagwey <jagwey@users.noreply.github.com> - 3.2.0-1
 - Masaüstü (Fedora): GTK4/WebKit6 native dosya kaydetme diyaloğu ve Adw.ToastOverlay bildirimleri
 - Masaüstü (Windows): Frozen PyInstaller EXE runner harness ve WebView2 ALLOW_DOWNLOADS düzeltmesi

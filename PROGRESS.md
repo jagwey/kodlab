@@ -24,7 +24,23 @@
   - **Windows:** PyInstaller + `pywebview` tek dosyalık `LunaxNote-Windows-x64.exe` (`packaging/windows/`).
   - **Android:** Capacitor hibrit `LunaxNote-Android.apk` (`mobile/` — çevrimdışı 12 soruluk quiz & flashcard, telefondan Gemini/Claude API ile üretim, yerel Wi-Fi `--lan` ile PC Lunax Note bağlantısı).
 
-### v3.2.0 — Derin Debug & Sertleştirme: Native GTK4/Windows, Host/Port-Sıkı Güvenlik, `#token=` LAN, Idempotent Pomodoro & Flashcard UX (Güncel)
+### v3.3.0 — Leitner/SRS Bilgi Kartları, Kısmi Telafi Oturumları, `.lunax.zip` AST Güvenlik Onayı & Çevrimdışı QR (Güncel)
+- **Leitner / SRS 5 Kutulu Aralıklı Tekrar (`notebooks.py`, `static/app.js`):**
+  - Bilgi kartlarına 5 kutulu aralıklı tekrar takibi (`box`, `reviews`, `due_at`, `reset_srs`), **Bugün (`due`)** filtresi (`#nbFcFilters`) ve defter özetlerinde `due_count` sayacı eklendi.
+- **Kısmi Oturumlar & Analiz Telafi Akışı (`server.py`, `static/app.js`):**
+  - Paket kartından ve sonuç ekranından (`#resRetryFlaggedBtn`) **"İşaretlileri Çöz"** kısmi oturum modu eklendi.
+  - Analiz görünümüne `primary_weak_pack_id` ve `primary_weak_question_ids` üzerinden tek tıkla **"Zayıf Soruları Hemen Çöz"** (`#analyticsPracticeWeakBtn`) ve otomatik taslaklı AI telafi testi akışı eklendi.
+- **Haricî `.lunax.zip` Kod Güvenlik Onayı (`server.py`, `static/app.js`):**
+  - Kod çalıştıran haricî paketler için bilgilendirici AST risk taraması (`risky_calls`, `warnings[0].code == "runs_code"`) ve kullanıcı onayı (`#importConfirmModal`, `POST /api/import/bundle?confirm=1`) zorunlu hâle getirildi.
+- **Çevrimdışı LAN QR Eşleştirme (`static/vendor/qrcode.js`, `static/app.js`):**
+  - MIT lisanslı çevrimdışı QR kod kütüphanesi ile LAN eşleştirme bağlantısı yerel SVG QR olarak gösterilir.
+- **Sağlayıcı, Doğrulama Kapısı & Ayrıştırıcı İyileştirmeleri (`providers.py`, `server.py`, `credentials.py`):**
+  - `agy` öncelik sırası ve `--model` / `--disable-slash-commands` bayrak desteği eklendi.
+  - LLM kod sorularında negatif `starter_code` kontrolü (boş başlangıç kodunun testten geçmesini reddetme), `ast.Assert` zorunluluğu ve `question_mode` doğrulama kapısı eklendi.
+  - PPTX ayrıştırıcısı `_rels` üzerinden slayt konuşmacı notlarını (`notesSlides`) çıkarır; `gcloud` sorguları 30 sn önbelleklenir.
+- **Paket:** `dist/lunax-note-3.3.0-1.fc45.noarch.rpm`.
+
+### v3.2.0 — Derin Debug & Sertleştirme: Native GTK4/Windows, Host/Port-Sıkı Güvenlik, `#token=` LAN, Idempotent Pomodoro & Flashcard UX
 - **Masaüstü Native Kabuklar:**
   - **Fedora (`kodlab_desktop.py`):** GTK4 / WebKit6 native dosya kaydetme diyaloğu (`Gtk.FileDialog`) ve `Adw.ToastOverlay` bildirimleri eklendi.
   - **Windows (`packaging/windows/kodlab_win.py`, `runner.py`):** PyInstaller frozen `.exe` içinde izole kod yürütme harness'ı ve WebView2 `ALLOW_DOWNLOADS` indirme desteği düzeltildi.

@@ -47,9 +47,9 @@ BASE_DIR = Path(__file__).resolve().parent
 DEFAULT_PACKS_DIR = BASE_DIR / "packs"
 
 HOME = Path.home()
-PROVIDER_ORDER = ["claude", "gemini_api", "claude_api", "gemini", "codex", "agy"]
+PROVIDER_ORDER = ["claude", "gemini_api", "claude_api", "agy", "gemini", "codex"]
 API_PROVIDERS = ("gemini_api", "claude_api")
-CLI_PROVIDERS = ("claude", "gemini", "codex", "agy")
+CLI_PROVIDERS = ("claude", "agy", "gemini", "codex")
 PROVIDER_NAMES = {
     "auto": "Otomatik (ilk hazır sağlayıcı)",
     "claude": "Claude Code CLI",
@@ -630,8 +630,16 @@ def _call_single_provider(pid: str, prompt: str, model: str | None = None,
                     code, out, errout = _run(argv, prompt, _inject_credentials("codex", _build_env(binary)),
                                              tmpdir, timeout)
                 else:  # agy
-                    argv = [binary, "-p", prompt]
-                    code, out, errout = _run(argv, None, _build_env(binary), tmpdir, timeout)
+                    env = _build_env(binary)
+                    argv = [binary, "-p", prompt, "--output-format", "text", "--disable-slash-commands"]
+                    if model:
+                        argv += ["--model", model]
+                    code, out, errout = _run(argv, None, env, tmpdir, timeout)
+                    if code != 0 and _unknown_flag(errout + out):
+                        argv = [binary, "-p", prompt]
+                        if model:
+                            argv += ["--model", model]
+                        code, out, errout = _run(argv, None, env, tmpdir, timeout)
         except subprocess.TimeoutExpired:
             return {"ok": False, "provider_used": pid, "text": "",
                     "error": f"{pid} {int(timeout)} sn içinde yanıt vermedi (zaman aşımı)."}
@@ -947,6 +955,20 @@ DERS NOTLARI:{note}
 """
 
 
+def _has_real_assert(tests: list[dict[str, Any]]) -> bool:
+    for t in tests:
+        code = t.get("code") if isinstance(t, dict) else None
+        if not isinstance(code, str) or not code.strip():
+            continue
+        try:
+            tree = ast.parse(code)
+        except (SyntaxError, ValueError):
+            continue
+        if any(isinstance(node, ast.Assert) for node in ast.walk(tree)):
+            return True
+    return False
+
+
 def _validate_question(q: Any) -> str | None:
     if not isinstance(q, dict):
         return "soru nesne değil"
@@ -1236,17 +1258,29 @@ def generate_exam_pack(provider_id: str, source_text: str, source_filename: str 
     rejected: list[str] = []
     used_ids: set[str] = set()
     for idx, rq in enumerate(raw_questions, 1):
-        rtype = str(rq.get("type") or "").strip().lower() if isinstance(rq, dict) else ""
-        if not rtype and isinstance(rq, dict):
-            # Untyped: options without solution_code is an MCQ; otherwise fall back to the pack mode.
+        if not isinstance(rq, dict):
+            rejected.append(f"#{idx}: soru nesne değil")
+            continue
+        rtype = str(rq.get("type") or "").strip().lower()
+        if not rtype:
+            # Untyped: infer from fields before falling back to the pack mode.
             if "options" in rq and "solution_code" not in rq:
                 rtype = "mcq"
+            elif "solution_code" in rq and "options" not in rq:
+                rtype = "code"
             elif question_mode == "mcq":
                 rtype = "mcq"
-        if rtype == "mcq":
+        qtype = "mcq" if rtype == "mcq" else "code"
+        label = str(rq.get("title") or "").strip()
+        if question_mode == "mcq" and qtype != "mcq":
+            rejected.append(f"#{idx}{(' ' + label) if label else ''}: mcq modunda yalnızca çoktan seçmeli soru kabul edilir")
+            continue
+        if question_mode == "code" and qtype == "mcq":
+            rejected.append(f"#{idx}{(' ' + label) if label else ''}: code modunda yalnızca kodlama sorusu kabul edilir")
+            continue
+        if qtype == "mcq":
             problem = _validate_mcq(rq)
             if problem:
-                label = str(rq.get("title") or "").strip() if isinstance(rq, dict) else ""
                 rejected.append(f"#{idx}{(' ' + label) if label else ''}: {problem}")
                 continue
             verified.append(_normalize_mcq(rq, idx, used_ids, difficulty))
@@ -1256,12 +1290,23 @@ def generate_exam_pack(provider_id: str, source_text: str, source_filename: str 
             rejected.append(f"#{idx}: {problem}")
             continue
         q = _normalize_question(rq, idx, used_ids, difficulty)
+        if not _has_real_assert(q["tests"]):
+            rejected.append(f"#{idx} {q['title']}: testlerde geçerli assert ifadesi yok")
+            continue
         try:
             check = runner.run_question_tests(q["solution_code"], q["tests"], timeout=4.0)
         except Exception as exc:  # noqa: BLE001 - runner failure should not kill generation
             rejected.append(f"#{idx} {q['title']}: doğrulama çalışmadı ({exc})")
             continue
         if check.get("ok") is True:
+            try:
+                starter_check = runner.run_question_tests(q["starter_code"], q["tests"], timeout=3.0)
+            except Exception as exc:  # noqa: BLE001
+                rejected.append(f"#{idx} {q['title']}: başlangıç kodu doğrulanamadı ({exc})")
+                continue
+            if starter_check.get("ok") is True:
+                rejected.append(f"#{idx} {q['title']}: başlangıç kodu testleri zaten geçiyor")
+                continue
             verified.append(q)
         else:
             why = check.get("compile_error") or check.get("error") or ""

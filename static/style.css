@@ -1229,7 +1229,7 @@ body.exam-on .topbar::after { background: linear-gradient(90deg, transparent, va
 .pack-progress .score-bar { flex: 1; height: 6px; }
 .pack-progress .score-bar span { background: linear-gradient(90deg, var(--crimson), #ff7a95); }
 .pack-card.is-done .pack-progress .score-bar span { background: linear-gradient(90deg, #16a34a, var(--emerald)); }
-.pack-actions { display: flex; gap: 8px; margin-top: auto; }
+.pack-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 .pack-actions .btn-primary { flex: 1; justify-content: center; }
 .pack-empty { grid-column: 1 / -1; padding: 28px; text-align: center; color: var(--text-3); border: 1px dashed var(--line); border-radius: var(--radius-lg); }
 
@@ -2254,7 +2254,7 @@ body.exam-on .topbar::after { background: linear-gradient(90deg, transparent, va
   min-height: 32px;
   align-content: flex-start;
 }
-.analytics-weak-card .btn-primary { margin-top: auto; justify-content: center; }
+.analytics-weak-card .analytics-weak-actions { margin-top: auto; }
 
 /* Topic mastery rows */
 .analytics-topics { display: flex; flex-direction: column; gap: 10px; }
@@ -2349,3 +2349,32 @@ body.exam-on .topbar::after { background: linear-gradient(90deg, transparent, va
   #providersPill .lbl, #providersPill .ai-pill-provider { display: none; }
   .fc-done-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---- v3.3.0: LAN QR ---- */
+.lan-qr-box {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  align-self: flex-start; margin: 4px 0 8px;
+  padding: 10px; background: #fff; border-radius: 10px; color: #111;
+}
+.lan-qr-code svg { display: block; width: 100%; max-width: 220px; height: auto; }
+.lan-qr-caption { color: #333; text-align: center; max-width: 220px; overflow-wrap: anywhere; }
+.lan-qr-box .btn-ghost { color: #111; }
+
+/* ---- v3.3.0: flagged sessions ---- */
+.player-session-badge { white-space: nowrap; }
+.player-session-badge .icon { width: 14px; height: 14px; }
+.pack-flag-btn { white-space: nowrap; }
+
+/* ---- v3.3.0: Leitner / SRS ---- */
+.fc-box-tag { white-space: nowrap; }
+.fc-due-tag { white-space: nowrap; }
+.fc-due-tag .icon { width: 13px; height: 13px; }
+
+/* ---- v3.3.0: analytics actions ---- */
+.analytics-weak-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.analytics-weak-actions .btn { flex: 1 1 200px; justify-content: center; }
+
+/* ---- v3.3.0: import confirm ---- */
+.import-confirm-body { display: flex; flex-direction: column; gap: 10px; }
+.import-confirm-pack { font-weight: 600; overflow-wrap: anywhere; }
+.import-confirm-stats, .import-confirm-risky { display: flex; flex-wrap: wrap; gap: 6px; }

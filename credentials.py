@@ -28,8 +28,20 @@ ENV_NAMES = {
 }
 MAX_VALUE_LEN = 8192
 GCLOUD_TIMEOUT = 5.0
+GCLOUD_CACHE_TTL = 30.0
 
 _lock = threading.Lock()
+_gcloud_cache_lock = threading.Lock()
+_gcloud_cache: dict[tuple[str, ...], tuple[float, str]] = {}
+
+
+def clear_gcloud_cache() -> None:
+    """Clear the in-memory gcloud discovery cache."""
+    with _gcloud_cache_lock:
+        _gcloud_cache.clear()
+
+
+clear_cache = clear_gcloud_cache
 
 
 def credentials_path() -> Path:
@@ -134,6 +146,7 @@ def update_credentials(partial: dict[str, Any]) -> dict[str, Any]:
                 data[key] = val
         if updates:
             _save_unlocked(data)
+            clear_gcloud_cache()
     return masked_credentials()
 
 
@@ -197,33 +210,42 @@ def masked_credentials() -> dict[str, Any]:
 
 # --------------------------------------------------------------------------- gcloud
 
-def _run_gcloud(args: list[str]) -> str | None:
+def _run_gcloud(args: list[str], force: bool = False) -> str:
+    key = tuple(args)
+    if not force:
+        with _gcloud_cache_lock:
+            cached = _gcloud_cache.get(key)
+            if cached is not None and (time.monotonic() - cached[0]) < GCLOUD_CACHE_TTL:
+                return cached[1]
+    val = ""
     gcloud = shutil.which("gcloud")
-    if not gcloud:
-        return None
-    try:
-        proc = subprocess.run([gcloud, *args], capture_output=True, timeout=GCLOUD_TIMEOUT,
-                              stdin=subprocess.DEVNULL)
-    except (subprocess.TimeoutExpired, OSError):
-        return None
-    if proc.returncode != 0:
-        return None
-    out = proc.stdout.decode("utf-8", errors="replace").strip()
-    if not out or out.startswith("(unset)"):
-        return None
-    return out.splitlines()[-1].strip() or None
+    if gcloud:
+        try:
+            proc = subprocess.run([gcloud, *args], capture_output=True, timeout=GCLOUD_TIMEOUT,
+                                  stdin=subprocess.DEVNULL)
+        except (subprocess.TimeoutExpired, OSError):
+            proc = None
+        if proc is not None and proc.returncode == 0:
+            raw_out = proc.stdout.decode("utf-8", errors="replace")
+            non_empty = [line.strip() for line in raw_out.splitlines() if line.strip()]
+            last = non_empty[-1] if non_empty else ""
+            if last and not last.lower().startswith("(unset)"):
+                val = last
+    with _gcloud_cache_lock:
+        _gcloud_cache[key] = (time.monotonic(), val)
+    return val
 
 
-def get_gcloud_access_token() -> str | None:
+def get_gcloud_access_token(force: bool = False) -> str | None:
     """``gcloud auth print-access-token`` (5 s timeout); None if gcloud is missing or not logged in."""
-    return _run_gcloud(["auth", "print-access-token"])
+    return _run_gcloud(["auth", "print-access-token"], force=force) or None
 
 
-def get_gcloud_project() -> str | None:
-    return _run_gcloud(["config", "get-value", "project"])
+def get_gcloud_project(force: bool = False) -> str | None:
+    return _run_gcloud(["config", "get-value", "project"], force=force) or None
 
 
-def get_gcloud_token_and_project() -> tuple[str | None, str | None, str]:
+def get_gcloud_token_and_project(force: bool = False) -> tuple[str | None, str | None, str]:
     """Returns (access_token, project, token_source).
 
     Token: saved/env ``notebooklm_oauth_token`` first, then ``gcloud auth print-access-token``.
@@ -234,10 +256,10 @@ def get_gcloud_token_and_project() -> tuple[str | None, str | None, str]:
     token = get_raw_secret("notebooklm_oauth_token")
     source = "saved" if token else ""
     if not token:
-        token = get_gcloud_access_token()
+        token = get_gcloud_access_token(force=force)
         source = "gcloud" if token else ""
     if not project:
-        project = get_gcloud_project()
+        project = get_gcloud_project(force=force)
     return token, project, source
 
 
