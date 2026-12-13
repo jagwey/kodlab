@@ -191,13 +191,20 @@ def _auth_status(pid: str) -> tuple[bool, str]:
             return True, "Lunax Note'a kayıtlı Anthropic API anahtarı kullanılacak."
         return False, "Oturum yok. Terminalde `claude` çalıştırıp giriş yap."
     if pid == "gemini":
-        for f in ("oauth_creds.json", "google_accounts.json"):
-            if _nonempty_file(HOME / ".gemini" / f):
-                return True, f"Oturum bulundu (~/.gemini/{f})."
         if os.environ.get("GEMINI_API_KEY"):
             return True, "GEMINI_API_KEY ortam değişkeni tanımlı."
         if credentials.get_saved("gemini_api_key"):
             return True, "Lunax Note'a kayıtlı Gemini API anahtarı kullanılacak."
+        oauth_file = next((f for f in ("oauth_creds.json", "google_accounts.json")
+                           if _nonempty_file(HOME / ".gemini" / f)), None)
+        project = (os.environ.get("GOOGLE_CLOUD_PROJECT") or os.environ.get("GOOGLE_CLOUD_PROJECT_ID")
+                   or credentials.get_saved("google_cloud_project"))
+        if oauth_file and project:
+            return True, f"Oturum bulundu (~/.gemini/{oauth_file}, GOOGLE_CLOUD_PROJECT={project})."
+        if oauth_file:
+            return False, ("Bireysel Gemini CLI OAuth Google tarafından kapatıldı (Antigravity'ye taşındı). "
+                           "Google Antigravity (agy) veya Claude Code CLI kullan; ya da Gemini API anahtarı / "
+                           "GOOGLE_CLOUD_PROJECT ekle.")
         return False, "Oturum yok. Terminalde `gemini` çalıştırıp Google hesabınla giriş yap."
     if pid == "codex":
         if _nonempty_file(HOME / ".codex/auth.json"):
@@ -250,7 +257,7 @@ def get_providers() -> list[dict[str, Any]]:
             kind = "cli"
             if not installed:
                 note = f"`{pid}` komutu bulunamadı. Önce CLI'yi kur."
-        if pid == "gemini" and gemini_hint_needed:
+        if pid == "gemini" and gemini_hint_needed and "GOOGLE_CLOUD_PROJECT" not in note:
             note = (f"{note} Google bireysel hesap girişini engellerse 'Gemini API (AI Studio)' anahtarı "
                     "veya GOOGLE_CLOUD_PROJECT tanımlamanı öneririz.").strip()
         ready[pid] = installed and authed
@@ -661,8 +668,14 @@ def _call_single_provider(pid: str, prompt: str, model: str | None = None,
 
 
 def call_provider(provider_id: str, prompt: str, model: str | None = None,
-                  custom_command: str | None = None, timeout: float = GEN_TIMEOUT) -> dict[str, Any]:
-    """Returns {ok, provider_used, text, error}. In 'auto' mode, falls back across ready providers."""
+                  custom_command: str | None = None, timeout: float = GEN_TIMEOUT,
+                  allow_fallback: bool = True) -> dict[str, Any]:
+    """Returns {ok, provider_used, text, error[, fallback_from, fallback_reason]}.
+
+    'auto' tries ready providers in order. A specific engine is tried first; when it is not
+    ready or fails and allow_fallback is set, the remaining ready providers are tried and the
+    result records which engine it replaced.
+    """
     raw_pid = (provider_id or "auto").strip().lower()
     model = (model or "").strip() or None
     if raw_pid == "auto":
@@ -682,10 +695,41 @@ def call_provider(provider_id: str, prompt: str, model: str | None = None,
         return {"ok": False, "provider_used": candidates[0], "text": "",
                 "error": " | ".join(errors)}
 
-    pid, err = resolve_provider(raw_pid)
-    if err or not pid:
-        return {"ok": False, "provider_used": raw_pid, "text": "", "error": err or "Sağlayıcı seçilemedi."}
-    return _call_single_provider(pid, prompt, model=model, custom_command=custom_command, timeout=timeout)
+    if raw_pid == "custom" or not allow_fallback:
+        pid, err = resolve_provider(raw_pid)
+        if err or not pid:
+            return {"ok": False, "provider_used": raw_pid, "text": "", "error": err or "Sağlayıcı seçilemedi."}
+        if not allow_fallback and pid != "custom" and pid in PROVIDER_ORDER and not _is_ready(pid):
+            _, note = _auth_status(pid)
+            return {"ok": False, "provider_used": pid, "text": "",
+                    "error": f"{PROVIDER_NAMES.get(pid, pid)}: {note or 'hazır değil.'}"}
+        return _call_single_provider(pid, prompt, model=model, custom_command=custom_command, timeout=timeout)
+
+    if raw_pid not in PROVIDER_ORDER:
+        return {"ok": False, "provider_used": raw_pid, "text": "", "error": f"Bilinmeyen sağlayıcı: {provider_id}"}
+
+    errors = []
+    if _is_ready(raw_pid):
+        res = _call_single_provider(raw_pid, prompt, model=model, timeout=timeout)
+        if res["ok"]:
+            return res
+        first_error = res.get("error") or "Sağlayıcı yanıt vermedi."
+    else:
+        _, note = _auth_status(raw_pid)
+        if find_binary(raw_pid) is None and raw_pid not in API_PROVIDERS:
+            note = f"`{raw_pid}` komutu bulunamadı."
+        first_error = note or "hazır değil."
+    errors.append(f"{PROVIDER_NAMES.get(raw_pid, raw_pid)}: {first_error}")
+
+    for cand in [c for c in _ready_candidates() if c != raw_pid]:
+        res = _call_single_provider(cand, prompt, model=None, timeout=timeout)
+        if res["ok"]:
+            res["fallback_from"] = raw_pid
+            res["fallback_reason"] = first_error
+            return res
+        errors.append(f"{PROVIDER_NAMES.get(cand, cand)}: {res['error']}")
+    return {"ok": False, "provider_used": raw_pid, "text": "",
+            "error": "Hiçbir yapay zekâ sağlayıcısı yanıt veremedi. " + " | ".join(errors)}
 
 
 def test_provider(provider_id: str, model: str | None = None,
@@ -693,7 +737,8 @@ def test_provider(provider_id: str, model: str | None = None,
     """Quick live connectivity ping for any provider (CLI or direct API)."""
     started = time.monotonic()
     res = call_provider(provider_id, "Yalnızca OK yaz, başka hiçbir şey yazma.",
-                        model=model, custom_command=custom_command, timeout=25.0)
+                        model=model, custom_command=custom_command, timeout=25.0,
+                        allow_fallback=False)
     elapsed_ms = int((time.monotonic() - started) * 1000)
     if res["ok"]:
         return {
@@ -1373,6 +1418,8 @@ def generate_exam_pack(provider_id: str, source_text: str, source_filename: str 
         "provider_used": provider_used,
         "elapsed_ms": int((time.monotonic() - start) * 1000),
         "rejected": rejected,
+        "fallback_from": res.get("fallback_from"),
+        "fallback_reason": res.get("fallback_reason"),
     }
 
 
@@ -1523,6 +1570,8 @@ SON SONUÇ:
         "mode": mode,
         "response": res["text"],
         "elapsed_ms": int((time.monotonic() - start) * 1000),
+        "fallback_from": res.get("fallback_from"),
+        "fallback_reason": res.get("fallback_reason"),
     }
 
 

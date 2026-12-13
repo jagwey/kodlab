@@ -2034,6 +2034,7 @@
       D.mcqCoachBody.replaceChildren(h('div', { class: 'callout callout-error' }, r.error || 'AI Koç yanıt veremedi.'));
       return;
     }
+    notifyFallback(r);
     D.mcqCoachMeta.textContent = [providerLabel(r.provider_used), COACH_MODE_LABELS.explain_mcq, fmtMs(r.elapsed_ms)].filter(Boolean).join(' · ');
     renderMarkdown(D.mcqCoachBody, r.response || '_Boş yanıt geldi._');
   }
@@ -2730,9 +2731,30 @@
       return;
     }
     state.providers = Array.isArray(r.providers) ? r.providers : [];
+    healStaleProvider();
     updateProvidersPill();
     renderProvidersList();
     renderDefaultProviderGroup();
+  }
+
+  /** A stored engine that is no longer ready (e.g. Gemini CLI OAuth shut down) falls back to 'auto'. */
+  function healStaleProvider() {
+    if (state.provider === 'auto' || state.provider === 'custom') return;
+    const sel = state.providers.find((x) => x.id === state.provider);
+    if (isProviderReady(sel)) return;
+    const ready = engineProviders().filter(isProviderReady);
+    if (!ready.length) return;
+    state.provider = 'auto';
+    LS.set(K.provider, 'auto');
+    const genSel = document.getElementById('genProvider');
+    if (genSel && 'value' in genSel) genSel.value = 'auto';
+  }
+
+  /** Informs the user when the backend replaced the chosen engine with another ready one. */
+  function notifyFallback(r) {
+    if (!r || !r.fallback_from) return;
+    toast('info', 'Otomatik sağlayıcı geçişi',
+      `${providerLabel(r.fallback_from)} yerine ${providerLabel(r.provider_used)} kullanıldı`);
   }
 
   function providerStatus(p) {
@@ -2747,7 +2769,9 @@
     const engines = engineProviders();
     const ready = engines.filter(isProviderReady);
     const installed = engines.filter((p) => p.installed || isApiProvider(p));
-    D.providersDot.className = 'status-dot ' + (ready.length ? 'ok' : installed.length ? 'warn' : 'off');
+    let dot = ready.length ? 'ok' : installed.length ? 'warn' : 'off';
+    if (ENGINE_IDS.includes(state.provider)) dot = providerStatus(state.providers.find((x) => x.id === state.provider));
+    D.providersDot.className = 'status-dot ' + dot;
     let label = providerLabel(state.provider);
     if (state.provider === 'auto' && ready.length) label = `Otomatik · ${providerLabel(ready[0].id)}`;
     D.providersLabel.textContent = label;
@@ -3171,6 +3195,7 @@
       D.coachBody.replaceChildren(h('div', { class: 'callout callout-error' }, r.error || 'AI Koç yanıt veremedi.'));
       return;
     }
+    notifyFallback(r);
     D.coachMeta.textContent = [providerLabel(r.provider_used), COACH_MODE_LABELS[r.mode] || COACH_MODE_LABELS[mode], fmtMs(r.elapsed_ms)].filter(Boolean).join(' · ');
     renderMarkdown(D.coachBody, r.response || '_Boş yanıt geldi._');
   }
@@ -3397,6 +3422,7 @@
     }
     const qn = Array.isArray(r.pack.questions) ? r.pack.questions.length : (Number(r.verified_count) || 0);
     const rejected = Array.isArray(r.rejected) ? r.rejected.length : (Number(r.rejected) || 0);
+    notifyFallback(r);
     toast('success', `Test hazır: ${r.pack.title || 'Yeni paket'}`,
       [`${qn} soru`, providerLabel(r.provider_used), r.elapsed_ms ? fmtMs(r.elapsed_ms) : '', rejected ? `${rejected} soru elendi` : '']
         .filter(Boolean).join(' · '),
@@ -4354,6 +4380,7 @@
       return;
     }
     const qn = Array.isArray(r.pack.questions) ? r.pack.questions.length : (Number(r.verified_count) || 0);
+    notifyFallback(r);
     toast('success', `Test hazır: ${r.pack.title || nb.title}`,
       [`${qn} soru`, providerLabel(r.provider_used), r.elapsed_ms ? fmtMs(r.elapsed_ms) : ''].filter(Boolean).join(' · '),
       { timeout: 6000 });
@@ -4426,6 +4453,7 @@
       renderNbGuide();
       return;
     }
+    notifyFallback(r);
     if (state.activeNotebook && state.activeNotebook.id === nbId) {
       state.activeNotebook.study_guide = r.study_guide;
       syncActiveNotebookIntoList();
@@ -4866,6 +4894,7 @@
       renderNbFlashcards();
       return;
     }
+    notifyFallback(r);
     if (state.activeNotebook && state.activeNotebook.id === nbId) {
       state.activeNotebook.flashcards = r.flashcards;
       state.nbFcIndex = 0;
@@ -4963,6 +4992,7 @@
       D.nbChatInput.focus();
       return;
     }
+    notifyFallback(r);
     if (state.activeNotebook && state.activeNotebook.id === nbId) {
       if (Array.isArray(r.chat)) {
         state.activeNotebook.chat = r.chat;

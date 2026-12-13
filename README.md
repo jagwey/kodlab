@@ -8,6 +8,12 @@ Lunax Note; ders notlarınızı, PDF'lerinizi, web bağlantılarınızı ve Goog
 
 ---
 
+## v3.3.1 Dürüst Gemini Algılama & Otomatik Sağlayıcı Devri
+
+- **Gemini CLI:** Google bireysel Gemini CLI OAuth girişini kapattı. Yalnız `~/.gemini/oauth_creds.json` varsa Gemini artık "hazır" sayılmaz; `GEMINI_API_KEY` ya da `GOOGLE_CLOUD_PROJECT` gerekir. Yerine Google Antigravity (`agy`) veya Claude Code CLI önerilir.
+- **Otomatik devir:** Seçili motor hazır değilse veya hata verirse üretim (test paketi, AI Koç, çalışma rehberi, bilgi kartı, defter sohbeti) hazır olan diğer motorla sürer; yanıt `fallback_from` / `fallback_reason` taşır ve arayüz "Otomatik sağlayıcı geçişi" bildirimi gösterir. Ayarlar'daki **Test Et** düğmesi devir yapmaz, yalnız seçilen motoru dener.
+- **Bayat tercih onarımı:** Tarayıcıda kayıtlı sağlayıcı artık hazır değilse ve başka hazır motor varsa tercih kendiliğinden **Otomatik**'e döner.
+
 ## v3.3.0 Akıllı Tekrar (SRS), Telafi Akışı, Güvenli Paket İçe Aktarma & Çevrimdışı QR
 
 Öğrenme döngüsünü kapatan aralıklı tekrar (Leitner), hedef odaklı telafi oturumları, haricî paket güvenlik kapısı ve çevrimdışı LAN QR eşleştirme eklendi:
@@ -82,13 +88,13 @@ Hazır paketleri [GitHub Releases](https://github.com/jagwey/kodlab/releases) sa
 
 | Platform | Paket | Özellik |
 | --- | --- | --- |
-| **Fedora Linux** *(Öncelikli)* | `lunax-note-3.3.0-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`lunax-note`), native dosya kaydetme diyaloğu, `Adw.ToastOverlay`, `/usr/bin/lunax-note-server`, `systemd --user` servisi ve opsiyonel `ghostscript` PDF sıkıştırma desteği |
+| **Fedora Linux** *(Öncelikli)* | `lunax-note-3.3.1-1.fc*.noarch.rpm` | Yerel **GTK4 + Libadwaita + WebKit6** penceresi (`lunax-note`), native dosya kaydetme diyaloğu, `Adw.ToastOverlay`, `/usr/bin/lunax-note-server`, `systemd --user` servisi ve opsiyonel `ghostscript` PDF sıkıştırma desteği |
 | **Windows 10/11** | `LunaxNote-Windows-x64.exe` | Tek dosyalık taşınabilir uygulama (WebView2 yerel pencere + frozen Python arka ucu + indirme desteği) |
 | **Android** | `LunaxNote-Android.apk` | Çevrimdışı 12 soruluk Python Quiz + Flashcard, telefondan Gemini/Claude API ile test/kart üretimi ve aynı Wi-Fi'dan PC Lunax Note (`--lan`) bağlantısı |
 
 ### Fedora `.rpm` Kurulumu (Önerilen)
 ```bash
-sudo dnf install ./lunax-note-3.3.0-1.fc*.noarch.rpm
+sudo dnf install ./lunax-note-3.3.1-1.fc*.noarch.rpm
 lunax-note
 ```
 
@@ -106,7 +112,7 @@ bash packaging/fedora/build_rpm.sh   # Yerel .noarch.rpm paketi üret (dist/ alt
 
 | Dosya / Dizin | Sorumluluk |
 | --- | --- |
-| `server.py` | Yerel/LAN HTTP API (`3.3.0`), gzip/ZIP+Ghostscript sıkıştırma, dayanıklı `.pptx` (`_rels` konuşmacı notlu)/`.docx`/`.odt`/`.odp`/`.zip` ayrıştırıcı, AST risk taramalı `.lunax.zip` dışa/içe aktarma, `/api/analytics` (zayıf soru odakları) + idempotent Pomodoro, `Host` + port-sıkı `Origin` + dinamik `lan_ips` + `--lan` token |
+| `server.py` | Yerel/LAN HTTP API (`3.3.1`), gzip/ZIP+Ghostscript sıkıştırma, dayanıklı `.pptx` (`_rels` konuşmacı notlu)/`.docx`/`.odt`/`.odp`/`.zip` ayrıştırıcı, AST risk taramalı `.lunax.zip` dışa/içe aktarma, `/api/analytics` (zayıf soru odakları) + idempotent Pomodoro, `Host` + port-sıkı `Origin` + dinamik `lan_ips` + `--lan` token |
 | `providers.py` | Çoklu CLI (`agy` öncelikli `--model`/`--disable-slash-commands`, `claude`, `gemini`, `codex`, özel) + HTTPS API (`gemini_api`, `claude_api`) + otomatik failover + negatif `starter_code`/`ast.Assert`/`question_mode` doğrulama kapısı |
 | `credentials.py` | `0600` izinli yerel anahtar/GCP/OAuth deposu (30 sn `gcloud` önbellekli) |
 | `notebooks.py` | NotebookLM tarzı çalışma defterleri, 5 kutulu Leitner/SRS bilgi kartları (`due_count`), URL kazıyıcı (SSRF korumalı), rehber/flashcard/sohbet + Google Discovery Engine API |

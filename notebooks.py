@@ -803,6 +803,8 @@ KAYNAKLAR:
         "study_guide": study_guide,
         "provider_used": provider_used,
         "elapsed_ms": elapsed_ms,
+        "fallback_from": res.get("fallback_from"),
+        "fallback_reason": res.get("fallback_reason"),
     }
 
 
@@ -920,6 +922,8 @@ KAYNAKLAR:
         "flashcards": saved_cards,
         "provider_used": provider_used,
         "elapsed_ms": elapsed_ms,
+        "fallback_from": res.get("fallback_from"),
+        "fallback_reason": res.get("fallback_reason"),
     }
 
 
@@ -1056,6 +1060,8 @@ DEFTER KAYNAKLARI:
         "reply": reply,
         "provider_used": provider_used,
         "elapsed_ms": elapsed_ms,
+        "fallback_from": res.get("fallback_from"),
+        "fallback_reason": res.get("fallback_reason"),
         "chat": chat_list,
     }
 

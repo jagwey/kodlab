@@ -1,5 +1,5 @@
 Name:           lunax-note
-Version:        3.3.0
+Version:        3.3.1
 Release:        1%{?dist}
 Summary:        Lunax Note — Yerel AI Çalışma Defteri, Test Stüdyosu ve Python IDE
 
@@ -128,6 +128,11 @@ EOF
 %{_userunitdir}/lunax-note.service
 
 %changelog
+* Sun Dec 13 2026 Jagwey <jagwey@users.noreply.github.com> - 3.3.1-1
+- Gemini CLI: bireysel OAuth artık hazır sayılmıyor; API anahtarı veya GOOGLE_CLOUD_PROJECT gerekiyor
+- Otomatik sağlayıcı devri: seçili motor hazır değilse ya da başarısız olursa hazır olan diğer motorla üretim sürüyor
+- Arayüz: bayat sağlayıcı tercihi kendiliğinden Otomatik'e dönüyor, motor geçişi bildirim olarak gösteriliyor
+
 * Sun Dec 13 2026 Jagwey <jagwey@users.noreply.github.com> - 3.3.0-1
 - Bilgi Kartları (SRS): 5 kutulu Leitner aralıklı tekrar sistemi, Bugün (due) filtresi ve defter due_count sayacı
 - Kısmi Oturum & Telafi: Paket kartı ve sonuç ekranından "İşaretlileri Çöz", Analiz ekranından tek tıkla "Zayıf Soruları Hemen Çöz" + otomatik taslaklı AI telafi akışı

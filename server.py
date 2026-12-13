@@ -45,7 +45,7 @@ import providers  # noqa: E402
 import runner  # noqa: E402
 
 APP_NAME = "Lunax Note"
-APP_VERSION = "3.3.0"
+APP_VERSION = "3.3.1"
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 MAX_BODY = 32 * 1024 * 1024

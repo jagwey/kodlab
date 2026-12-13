@@ -24,7 +24,13 @@
   - **Windows:** PyInstaller + `pywebview` tek dosyalık `LunaxNote-Windows-x64.exe` (`packaging/windows/`).
   - **Android:** Capacitor hibrit `LunaxNote-Android.apk` (`mobile/` — çevrimdışı 12 soruluk quiz & flashcard, telefondan Gemini/Claude API ile üretim, yerel Wi-Fi `--lan` ile PC Lunax Note bağlantısı).
 
-### v3.3.0 — Leitner/SRS Bilgi Kartları, Kısmi Telafi Oturumları, `.lunax.zip` AST Güvenlik Onayı & Çevrimdışı QR (Güncel)
+### v3.3.1 — Dürüst Gemini OAuth Algılama & Otomatik Sağlayıcı Devri (Güncel)
+- **`providers.py`:** `_auth_status("gemini")` yalnız OAuth dosyası varken `False` döner (API anahtarı veya `GOOGLE_CLOUD_PROJECT(_ID)` gerekir). `call_provider(..., allow_fallback=True)`: belirli motor hazır değilse/başarısızsa kalan hazır motorlar `model=None` ile denenir, sonuç `fallback_from` + `fallback_reason` taşır. `test_provider` devirsiz (`allow_fallback=False`).
+- **`notebooks.py`, `generate_exam_pack`, `ask_ai_coach`:** dönüşlere `fallback_from` / `fallback_reason` eklendi.
+- **`static/app.js`:** `healStaleProvider()` bayat `kodlab.provider` tercihini `auto`'ya çevirir; durum noktası seçili motorun gerçek durumunu gösterir; 7 üretim akışında `notifyFallback()` bilgilendirme toast'ı.
+- **Paket:** `dist/lunax-note-3.3.1-1.fc45.noarch.rpm`.
+
+### v3.3.0 — Leitner/SRS Bilgi Kartları, Kısmi Telafi Oturumları, `.lunax.zip` AST Güvenlik Onayı & Çevrimdışı QR
 - **Leitner / SRS 5 Kutulu Aralıklı Tekrar (`notebooks.py`, `static/app.js`):**
   - Bilgi kartlarına 5 kutulu aralıklı tekrar takibi (`box`, `reviews`, `due_at`, `reset_srs`), **Bugün (`due`)** filtresi (`#nbFcFilters`) ve defter özetlerinde `due_count` sayacı eklendi.
 - **Kısmi Oturumlar & Analiz Telafi Akışı (`server.py`, `static/app.js`):**
